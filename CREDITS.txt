@@ -1,0 +1,24 @@
+﻿NEON RUSH — 3D-модели (Sketchfab, лицензия Creative Commons Attribution 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Модели переведены в FBX, уменьшены текстуры, изменены материалы и положение (ночной стиль игры).
+
+«Downtown Buildings Set - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/7378e7fb9c914c39880d9913a6f4e1d6 — CC BY 4.0
+«Brownstone Building Set - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/b15e6344acd844eabc823e1cc8332574 — CC BY 4.0
+«Low Poly Night City Building Skyline» — 99.Miles — https://sketchfab.com/3d-models/b0035b8713b048bb8ddf311ee67c28c8 — CC BY 4.0
+«Asian Themed Low Poly Night City Buildings» — 99.Miles — https://sketchfab.com/3d-models/9f0343aff4814b758dc6e905aba5b5e0 — CC BY 4.0
+«Various Low-Poly Street Lights» — KMB3D — https://sketchfab.com/3d-models/1173b0c4d9b0400bbeaafbee0e94ca59 — CC BY 4.0
+«Concrete Barrier» — YadroGames — https://sketchfab.com/3d-models/afaab6285c484c36aab250e06727d471 — CC BY 4.0
+«Honda HSV-010 GT» — VuckyZ — https://sketchfab.com/3d-models/1c978e693a504ad089d57e040f47ed03 — CC BY 4.0
+«Nissan Skyline GT500» — vecarz — https://sketchfab.com/3d-models/0e24a69df7384890b59132005ec6c331 — CC BY 4.0
+«Fairheaven LT '80 - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/e2678da920cc4be68dbc193727919ffb — CC BY 4.0
+«Negotiator '80 - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/892b2684fb37442299bfad9222cf331c — CC BY 4.0
+«Kiri '86 - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/5c17c582ef9549798f694b660feea42a — CC BY 4.0
+«Riverside '88 - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/8509a7f82665442592627940b7a1cfab — CC BY 4.0
+«Illinois '90 - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/d604871eee5b4181bb298163b0b675b7 — CC BY 4.0
+«Kiri '10 - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/7fd6e15785fa4aa9bfd6e31eb7c97ba6 — CC BY 4.0
+«Canyon '75 Taxi - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/9e8f92a215784f3d8aaaaeab1bef54c4 — CC BY 4.0
+«Conquer Pickup '89 - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/6c48c94be8974dc7a5932f697c0ba68f — CC BY 4.0
+«Shvan '92 - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/09d718c9cf72401b8534d265a06a803f — CC BY 4.0
+«LCT 3000 '07 - Low Poly Model» — Daniel Zhabotinsky — https://sketchfab.com/3d-models/3be03b6a43aa41898c9ca806b8787052 — CC BY 4.0
+«Generic passenger car pack» — Comrade1280 — https://sketchfab.com/3d-models/20f9af9b8a404d5cb022ac6fe87f21f5 — CC BY 4.0
+«Generic civil service vehicles pack» — Comrade1280 — https://sketchfab.com/3d-models/8ff2a13f30914932a70c7950cfa58465 — CC BY 4.0

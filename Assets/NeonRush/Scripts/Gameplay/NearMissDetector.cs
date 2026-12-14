@@ -1,0 +1,69 @@
+using UnityEngine;
+
+namespace NeonRush
+{
+    /// <summary>
+    /// Следит за машинами рядом с игроком: засекает близкие обгоны (near miss) и столкновения.
+    /// Пока машины идут бок о бок, запоминаем самый маленький зазор между ними.
+    /// Когда игрок обогнал машину — если зазор был меньше порога, это near miss.
+    /// </summary>
+    public class NearMissDetector : MonoBehaviour
+    {
+        [Tooltip("Зазор между бортами (м), меньше которого обгон считается близким")]
+        public float nearMissGap = 1.2f;
+        [Tooltip("Минимальная скорость для near miss, км/ч")]
+        public float minSpeedKmh = 100f;
+
+        void Update()
+        {
+            var gm = GameManager.I;
+            var p = PlayerCarController.I;
+            var traffic = TrafficSpawner.I;
+            if (gm == null || p == null || traffic == null || gm.State != GameState.Racing) return;
+
+            var ps = p.Size;
+            foreach (var c in traffic.Active)
+            {
+                if (c.wrecked) continue;
+                var cs = c.Size;
+                float dz = c.z - p.Z;
+                float dx = Mathf.Abs(c.x - p.X);
+                float halfL = (ps.length + cs.length) * 0.5f;
+                float halfW = (ps.width + cs.width) * 0.5f;
+
+                // столкновение (рамки чуть уменьшены, чтобы касание «по краю» прощалось)
+                if (Mathf.Abs(dz) < halfL - 0.15f && dx < halfW - 0.08f)
+                {
+                    float side = Mathf.Sign(c.x - p.X);
+                    c.Hit(side == 0 ? 1f : side, p.SpeedMs);
+                    p.Crash(c.x);
+                    var hitPoint = new Vector3((c.x + p.X) / 2f, 0.6f, (c.z + p.Z) / 2f);
+                    Effects.Sparks(hitPoint, 70, 1.4f);
+                    gm.Crash(hitPoint);
+                    return;
+                }
+
+                bool overlap = Mathf.Abs(dz) < halfL;
+                if (overlap)
+                {
+                    c.tracking = true;
+                    c.minGap = Mathf.Min(c.minGap, dx - halfW);
+                }
+                else if (c.tracking)
+                {
+                    c.tracking = false;
+                    if (dz < 0f) // игрок впереди — обогнал
+                    {
+                        ScoreManager.I?.Overtake();
+                        if (c.minGap < nearMissGap && p.SpeedKmh >= minSpeedKmh)
+                        {
+                            ScoreManager.I?.NearMiss(Mathf.Max(0f, c.minGap), p.SpeedKmh, nearMissGap);
+                            CameraFollow.I?.Shake(0.25f);
+                        }
+                    }
+                    c.minGap = 999f;
+                }
+            }
+        }
+    }
+}
