@@ -1,3 +1,7 @@
 ﻿__pycache__/
 *.pyc
 
+
+# личные картинки для билбордов — только локально
+Assets/StreamingAssets/Billboards/*
+!Assets/StreamingAssets/Billboards/README.txt

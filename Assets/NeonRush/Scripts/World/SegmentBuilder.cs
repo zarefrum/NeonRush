@@ -38,6 +38,7 @@ namespace NeonRush
             };
             if (mats.signsV != null) neon.UnionWith(mats.signsV);
             if (mats.signsH != null) neon.UnionWith(mats.signsH);
+            foreach (var e in BillboardArt.Entries) neon.Add(e.mat);
 
             Road(b, mats);
 
@@ -50,6 +51,8 @@ namespace NeonRush
                     CitySide(root.transform, b, mats, rnd, +1);
                     StreetLights(root.transform, b, mats, rnd, LampKind.Warm);
                     if (rnd.NextDouble() < 0.3) Gantry(b, mats, Range(rnd, 20f, 80f));
+                    if (BillboardArt.Has && rnd.NextDouble() < 0.45)
+                        Billboard(b, mats, rnd, rnd.NextDouble() < 0.5 ? -1 : 1, Range(rnd, 15f, 85f));
                     Barriers(root.transform, rnd);
                     Skyline(root.transform, b, mats, rnd, 160f, 2);
                     break;
@@ -65,6 +68,8 @@ namespace NeonRush
                     CitySide(root.transform, b, mats, rnd, +1, spec.landmark ? 130f : 80f, true);
                     Railing(b, mats, 17.2f);
                     StreetLights(root.transform, b, mats, rnd, LampKind.Cool);
+                    if (BillboardArt.Has && rnd.NextDouble() < 0.35)
+                        Billboard(b, mats, rnd, -1, Range(rnd, 15f, 85f));
                     SkylineSide(root.transform, b, mats, rnd, +1, 380f, 4);
                     SkylineSide(root.transform, b, mats, rnd, -1, 170f, 2);
                     if (spec.landmark) FerrisWheel(root.transform, mats);
@@ -246,6 +251,45 @@ namespace NeonRush
             // авиа-огонь на высоких крышах
             if (h > 45f && rnd.NextDouble() < 0.6)
                 b.Box(new Vector3(faceX + side * 4f, h + 0.6f, z0 + along / 2f), new Vector3(0.6f, 0.6f, 0.6f), m.aviation);
+        }
+
+        /// <summary>
+        /// Большой рекламный щит на двух опорах над тротуаром с картинкой из StreamingAssets/Billboards.
+        /// Слегка развёрнут к дороге, в неоновой рамке. Картинка не обрезается: ширина щита — по её пропорциям.
+        /// </summary>
+        static void Billboard(MeshBatcher b, NeonMaterials m, System.Random rnd, int side, float z)
+        {
+            var art = BillboardArt.Entries[rnd.Next(BillboardArt.Entries.Count)];
+            float h = 5.6f;
+            float w = Mathf.Min(h * art.aspect, 11f);
+            h = w / art.aspect;
+            float bottom = 6.2f;               // выше фургонов и автобусов
+            float cy = bottom + h / 2f;
+            float cx = side * 19.3f;           // над тротуаром, перед домами
+            var rot = Quaternion.Euler(0f, side * 12f, 0f); // повернут к игроку и чуть к дороге
+            var right = rot * Vector3.right;
+            var back = rot * Vector3.forward;  // от зрителя к щиту
+            var center = new Vector3(cx, cy, z);
+
+            // картинка и короб сзади
+            b.Add(SignQuad(), Matrix4x4.TRS(center - back * 0.02f, rot, new Vector3(w, h, 1f)), art.mat);
+            b.Box(center + back * 0.2f, new Vector3(w + 0.4f, h + 0.4f, 0.35f), rot, m.steel);
+
+            // неоновая рамка
+            var neon = rnd.NextDouble() < 0.5 ? m.neonPink : m.neonCyan;
+            const float t = 0.14f;
+            b.Box(center + Vector3.up * (h / 2f + t / 2f) - back * 0.05f, new Vector3(w + 2f * t, t, 0.1f), rot, neon);
+            b.Box(center - Vector3.up * (h / 2f + t / 2f) - back * 0.05f, new Vector3(w + 2f * t, t, 0.1f), rot, neon);
+            b.Box(center + right * (w / 2f + t / 2f) - back * 0.05f, new Vector3(t, h, 0.1f), rot, neon);
+            b.Box(center - right * (w / 2f + t / 2f) - back * 0.05f, new Vector3(t, h, 0.1f), rot, neon);
+
+            // две опоры до земли и подсветка снизу
+            foreach (float k in new[] { -0.32f, 0.32f })
+            {
+                var foot = center + right * (w * k) + back * 0.4f;
+                b.Box(new Vector3(foot.x, bottom / 2f, foot.z), new Vector3(0.35f, bottom, 0.35f), m.steel);
+                b.Box(new Vector3(foot.x, bottom - 0.15f, foot.z) - back * 0.6f, new Vector3(0.5f, 0.2f, 0.4f), m.lampWhite);
+            }
         }
 
         /// <summary>Иногда на тротуаре стоят бетонные блоки (дорожные работы).</summary>
