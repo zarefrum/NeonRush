@@ -172,8 +172,9 @@ namespace NeonRush
             var pt = Label(pause, "Title", new Vector2(0.5f, 0.5f), new Vector2(0, 90), new Vector2(1000, 160), 130, TextAnchor.MiddleCenter, White, true);
             pt.text = "ПАУЗА";
             Glow(pt, Cyan);
-            var ph = Label(pause, "Hint", new Vector2(0.5f, 0.5f), new Vector2(0, -60), new Vector2(1600, 60), 36, TextAnchor.MiddleCenter, Dim, true);
-            ph.text = "ESC — продолжить      R — заново      M — закончить      − / + — руль";
+            var ph = Label(pause, "Hint", new Vector2(0.5f, 0.5f), new Vector2(0, -250), new Vector2(1600, 60), 30, TextAnchor.MiddleCenter, Dim, true);
+            ph.text = "ESC — продолжить      R — заново      M — закончить      стрелки или мышь — громкость      − / + — руль";
+            VolumePanel.Create(pause, new Vector2(0, -90), 1.5f, true);
 
             // ---------- Результаты ----------
             _results = Panel(root, "Results");

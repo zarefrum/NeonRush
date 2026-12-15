@@ -22,6 +22,7 @@ namespace NeonRush
         public int mode, map, camera;
         public int crates;
         public bool musicOff;
+        public float musicVol = 0.5f, sfxVol = 0.5f; // громкость 0..1; в старых сохранениях её нет — останется обычная
         public bool mirrorsOff;             // зеркала в салоне выключены (клавиша Z)
         public int steerSens;               // чувствительность руля: -2..+2, 0 — обычная
         // версия 7: кейсы, покраска, задания

@@ -175,17 +175,19 @@ namespace NeonRush
             return c;
         }
 
-        public void Tick() => _ui.PlayOneShot(_tick, 0.5f);
-        public void Ui(float power) => _ui.PlayOneShot(_tick, 0.28f * power);
-        public void Slam() => _ui.PlayOneShot(_slam, 0.8f);
+        static void Shot(AudioSource s, AudioClip c, float v) => s.PlayOneShot(c, Mathf.Min(1f, v * GameVolume.Sfx));
+
+        public void Tick() => Shot(_ui, _tick, 0.5f);
+        public void Ui(float power) => Shot(_ui, _tick, 0.28f * power);
+        public void Slam() => Shot(_ui, _slam, 0.8f);
         /// <summary>Звук приза: 0 — обычный, 1 — эпический, 2 — легендарный.</summary>
-        public void Fanfare(int level) => _ui.PlayOneShot(_fanfare[level], level == 2 ? 0.75f : 0.55f);
+        public void Fanfare(int level) => Shot(_ui, _fanfare[level], level == 2 ? 0.75f : 0.55f);
 
         public void Hit(float loud)
         {
             _hits.pitch = Random.Range(0.85f, 1.15f);
-            _hits.PlayOneShot(_hit, Mathf.Clamp01(loud) * 0.8f * (1f - 0.45f * _inside));
-            if (_inside > 0.5f) _hits.PlayOneShot(_thud, Mathf.Clamp01(0.35f + loud) * 0.9f);
+            Shot(_hits, _hit, Mathf.Clamp01(loud) * 0.8f * (1f - 0.45f * _inside));
+            if (_inside > 0.5f) Shot(_hits, _thud, Mathf.Clamp01(0.35f + loud) * 0.9f);
         }
 
         void Update()
@@ -213,15 +215,15 @@ namespace NeonRush
             {
                 _gear = p.Gear;
                 _hits.pitch = Random.Range(0.95f, 1.05f);
-                if (gm.State == GameState.Racing) _hits.PlayOneShot(_click, 0.12f + 0.38f * _inside);
+                if (gm.State == GameState.Racing) Shot(_hits, _click, 0.12f + 0.38f * _inside);
             }
             // визг: тормоз в пол или резкая перекладка на скорости
             float squeal = Mathf.Max(GameInput.Brake > 0.5f && kmh > 12f ? Mathf.Clamp01(kmh / 90f) : 0f, Mathf.InverseLerp(10.5f, 14f, Mathf.Abs(p.LateralVelocity)) * 0.45f);
             if (gm.State != GameState.Racing) squeal = 0f;
-            _tyres.volume = Mathf.MoveTowards(_tyres.volume, squeal * Mathf.Lerp(0.3f, 0.17f, _inside), Time.unscaledDeltaTime * 1.8f);
+            _tyres.volume = Mathf.MoveTowards(_tyres.volume, squeal * Mathf.Lerp(0.3f, 0.17f, _inside) * GameVolume.Sfx, Time.unscaledDeltaTime * 1.8f);
             _tyres.pitch = Mathf.Lerp(0.82f, 1.12f, Mathf.Clamp01(kmh / 200f));
-            _engine.volume = Mathf.Lerp(_engine.volume, (0.09f + 0.09f * GameInput.Throttle) * (1f + 0.35f * _inside), k);
-            _wind.volume = Mathf.Lerp(_wind.volume, Mathf.Clamp01(kmh / 280f) * Mathf.Lerp(0.35f, 0.16f, _inside), k);
+            _engine.volume = Mathf.Lerp(_engine.volume, (0.09f + 0.09f * GameInput.Throttle) * (1f + 0.35f * _inside) * GameVolume.Sfx, k);
+            _wind.volume = Mathf.Lerp(_wind.volume, Mathf.Clamp01(kmh / 280f) * Mathf.Lerp(0.35f, 0.16f, _inside) * GameVolume.Sfx, k);
         }
     }
 }

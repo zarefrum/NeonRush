@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEngine;
@@ -101,11 +102,31 @@ namespace NeonRush
             yield return null;
         }
 
+        static IEnumerator Click(Vector2 at)
+        {
+            var m = Mouse.current;
+            InputSystem.QueueStateEvent(m, new UnityEngine.InputSystem.LowLevel.MouseState { position = at });
+            yield return null;
+            yield return null;
+            InputSystem.QueueStateEvent(m, new UnityEngine.InputSystem.LowLevel.MouseState { position = at, buttons = 1 });
+            yield return null;
+            yield return null;
+            InputSystem.QueueStateEvent(m, new UnityEngine.InputSystem.LowLevel.MouseState { position = at });
+            yield return null;
+            yield return null;
+        }
+
         /// <summary>-keys: настоящие нажатия клавиш в меню и в заезде.</summary>
         IEnumerator Keys()
         {
             var auto = GameInput.Auto;
             GameInput.Auto = null;
+            Application.runInBackground = true; // чтобы чужие окна не мешали проверке
+            // настоящие мышь и клавиатуру отключаем: нажимает только проверка
+            foreach (var dev in new List<InputDevice>(InputSystem.devices))
+                if (dev is Keyboard || dev is Mouse) InputSystem.DisableDevice(dev);
+            InputSystem.AddDevice<Keyboard>().MakeCurrent();
+            InputSystem.AddDevice<Mouse>().MakeCurrent();
             yield return Press(Key.T);
             foreach (char c in "Алекс_7") InputSystem.QueueTextEvent(Keyboard.current, c);
             yield return new WaitForSecondsRealtime(0.3f);
@@ -148,11 +169,27 @@ namespace NeonRush
             Log($"карта E: {map} -> {Modes.Map}");
             yield return Press(Key.Enter);
             yield return null;
-            Log("старт Enter: состояние=" + GameManager.I.State);
+            Log("старт Enter: состояние=" + GameManager.I.State + ", окно в фокусе=" + Application.isFocused);
             yield return new WaitForSecondsRealtime(4f);
             for (int i = 0; i < 4; i++) { yield return Press(Key.C); Log("камера C: " + CameraFollow.I.CurrentMode); }
             yield return Press(Key.Escape);
             Log("пауза Esc: состояние=" + GameManager.I.State);
+            yield return Press(Key.LeftArrow);
+            yield return Press(Key.LeftArrow);
+            Log($"громкость музыки стрелками: {GameVolume.Get(0):0.00} (должно быть 0,30), у источника {MusicPlayer.I.GetComponent<AudioSource>().volume:0.00}");
+            yield return Press(Key.DownArrow);
+            for (int i = 0; i < 3; i++) yield return Press(Key.RightArrow);
+            Log($"громкость звуков стрелками: {GameVolume.Get(1):0.00} (должно быть 0,80)");
+            yield return Shot("k3_pause");
+            var bar = FindFirstObjectByType<VolumePanel>().Bar(0);
+            foreach (float f in new[] { 0.5f, 0.1f, -0.5f })
+            {
+                Vector2 at = bar.TransformPoint(new Vector3(bar.rect.width * f, 0f));
+                yield return Click(at);
+                Log($"мышь на {f + 0.5f:0.0} полосы: музыка {GameVolume.Get(0):0.00}");
+            }
+            yield return Press(Key.V);
+            Log($"V после нуля: музыка {GameVolume.Get(0):0.00}");
             yield return Press(Key.M);
             yield return new WaitForSecondsRealtime(2.5f);
             Log("M из паузы: состояние=" + GameManager.I.State);

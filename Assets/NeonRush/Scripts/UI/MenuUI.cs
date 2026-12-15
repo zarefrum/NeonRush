@@ -67,7 +67,7 @@ namespace NeonRush
         Sprite _white, _disc;
         readonly List<Btn> _btns = new List<Btn>();
         string _focus = "play";
-        Vector2 _mouseWas;
+        Vector2 _mouseWas = new Vector2(-9999f, 0f); // ещё не знаем, где мышь
         bool _dragging, _active;
         float _navWait, _shownCoins = -1f;
         Text _coins, _note;
@@ -433,6 +433,10 @@ namespace NeonRush
             var d = SaveSystem.Data;
             Panel(690, -24, 450, 130);
             Txt(_root, $"Рекорд в режиме:  <color=#FFFFFF>{Fmt(d.bestByMode[(int)Modes.Current])}</color>\nЗаездов:  <color=#FFFFFF>{d.runs}</color>\nМашин в гараже:  <color=#FFFFFF>{Garage.OwnedCount} из {Garage.All.Count}</color>", 690, -24, 410, 24, Dim, TextAnchor.MiddleLeft, false);
+
+            Panel(690, -166, 450, 130);
+            for (int i = 0; i < 2; i++) Hot("vol" + i, 690, -145.5f - 41f * i, 430, 38, () => { }, i == 0 ? Pink : Cyan);
+            VolumePanel.Create(_root, new Vector2(690, -166), 0.86f, false);
 
             if (_car != null)
             {
@@ -901,12 +905,13 @@ namespace NeonRush
                 Btn over = null;
                 for (int i = _btns.Count - 1; i >= 0 && over == null; i--)
                     if (_btns[i].on && RectTransformUtility.RectangleContainsScreenPoint(_btns[i].rt, pos, null)) over = _btns[i];
-                if (over != null && (pos - _mouseWas).sqrMagnitude > 1f) _focus = over.key;
+                // выделение идёт за мышью, только если её двигают: иначе после смены карты Enter нажимал бы то, что под курсором
+                if (over != null && _mouseWas.x > -9000f && (pos - _mouseWas).sqrMagnitude > 1f) _focus = over.key;
                 _mouseWas = pos;
                 if (click && over != null) { Press(over.key); return; }
-                if (click && _ask == null) _dragging = true;
+                if (click && _ask == null && !VolumePanel.Busy) _dragging = true;
                 if (!m.leftButton.isPressed) _dragging = false;
-                if (_dragging) Showroom.I?.Drag(m.delta.ReadValue() * (1080f / Mathf.Max(1, UnityEngine.Screen.height)));
+                if (_dragging && !VolumePanel.Busy) Showroom.I?.Drag(m.delta.ReadValue() * (1080f / Mathf.Max(1, UnityEngine.Screen.height)));
                 float wheel = m.scroll.ReadValue().y;
                 if (Mathf.Abs(wheel) > 0.01f)
                 {
@@ -964,6 +969,8 @@ namespace NeonRush
         {
             var from = _btns.Find(b => b.key == _focus);
             if (from == null) { _focus = _btns.Find(b => b.on)?.key; return; }
+            // на полосе громкости вправо-влево меняет громкость
+            if (_focus.StartsWith("vol") && dir.x != 0f) { GameVolume.Step(_focus == "vol0" ? 0 : 1, (int)dir.x); return; }
             // в ленте гаража вправо-влево листает машины
             if (_focus.StartsWith("car:") && dir.x != 0f)
             {

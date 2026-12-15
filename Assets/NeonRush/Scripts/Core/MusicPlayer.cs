@@ -40,7 +40,7 @@ namespace NeonRush
         void Awake()
         {
             _src = gameObject.AddComponent<AudioSource>();
-            _src.volume = 0.5f;
+            _src.volume = SaveSystem.Data.musicVol;
             _src.spatialBlend = 0f;
             _src.ignoreListenerPause = true;
             _src.mute = SaveSystem.Data.musicOff;
@@ -67,10 +67,13 @@ namespace NeonRush
 
         void Update()
         {
+            _src.volume = SaveSystem.Data.musicVol;
+            _src.mute = SaveSystem.Data.musicOff;
             if (GameInput.MusicToggle)
             {
-                _src.mute = !_src.mute;
-                SaveSystem.Data.musicOff = _src.mute;
+                bool off = GameVolume.Get(0) > 0f;
+                SaveSystem.Data.musicOff = _src.mute = off;
+                if (!off && SaveSystem.Data.musicVol <= 0f) SaveSystem.Data.musicVol = 0.5f;
                 SaveSystem.Save();
                 Note(_src.mute ? "музыка выключена" : Title());
             }
