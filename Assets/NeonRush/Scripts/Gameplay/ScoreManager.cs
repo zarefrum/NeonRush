@@ -139,6 +139,15 @@ namespace NeonRush
             PlayerCarController.I?.AddNitro(0.14f);
         }
 
+        /// <summary>Задел машину, но не разбился: комбо сгорает, множитель падает на ступень.</summary>
+        public void Bump()
+        {
+            Combo = 0;
+            _comboTimer = 0f;
+            SetMultiplier(Multiplier - 1);
+            OnPopup?.Invoke("SCRAPE", new Color(1f, 0.35f, 0.35f), false);
+        }
+
         void MultiplierUp() => SetMultiplier(Mathf.Min(maxMultiplier, Multiplier + 1));
 
         void SetMultiplier(int m)

@@ -14,8 +14,10 @@ namespace NeonRush
         public float maxSpeedKmh = 220f;
         [Tooltip("Ускорение на низкой скорости, м/с². 9.3 ≈ 0–100 за 3 секунды")]
         public float acceleration = 9.3f;
-        public float brakeDecel = 22f;
+        public float brakeDecel = 34f;
         public float coastDecel = 2.5f;
+        [Tooltip("Пока зажат тормоз, можно сбросить скорость ниже минимальной — до этой, км/ч")]
+        public float brakeFloorKmh = 45f;
 
         [Header("Минимальная скорость (растёт со сложностью)")]
         public float startMinKmh = 70f;
@@ -23,9 +25,19 @@ namespace NeonRush
         public float minKmhCap = 150f;
 
         [Header("Руль")]
-        public float steerSpeedLow = 10f;   // м/с вбок на малой скорости
-        public float steerSpeedHigh = 6.8f; // м/с вбок на максимальной
-        public float steerResponse = 40f;
+        public float steerSpeedLow = 11f;   // м/с вбок на малой скорости
+        public float steerSpeedHigh = 9.5f; // м/с вбок на максимальной
+        public float steerResponse = 60f;   // как быстро набирается боковая скорость, м/с²
+        [Tooltip("Во сколько раз быстрее машина выпрямляется или перекладывается в другую сторону")]
+        public float steerReturnBoost = 2.2f;
+
+        [Header("Столкновения")]
+        [Tooltip("С этой скорости удар — авария. Ниже — касание: искры, отскок, потеря скорости")]
+        public float crashSpeedKmh = 250f;
+
+        // Сцена хранит старые значения полей. Если она собрана до v5 — подставляем новые настройки в Awake.
+        [SerializeField, HideInInspector] int tuningVersion;
+        const int TuningVersion = 5;
 
         [Header("Нитро")]
         public float nitroBoost = 0.3f;     // +30% к максимальной скорости
@@ -84,11 +96,25 @@ namespace NeonRush
         void Awake()
         {
             I = this;
+            ApplyTuningUpgrade();
             BuildCar();
 
             _x = RoadConfig.LaneX(1);
             _z = 0f;
             transform.SetPositionAndRotation(new Vector3(_x, 0, _z), Quaternion.identity);
+        }
+
+        void ApplyTuningUpgrade()
+        {
+            if (tuningVersion >= TuningVersion) return;
+            brakeDecel = 34f;
+            brakeFloorKmh = 45f;
+            steerSpeedLow = 11f;
+            steerSpeedHigh = 9.5f;
+            steerResponse = 60f;
+            steerReturnBoost = 2.2f;
+            crashSpeedKmh = 250f;
+            tuningVersion = TuningVersion;
         }
 
         void BuildCar()
@@ -215,15 +241,23 @@ namespace NeonRush
                 v += acceleration * throttle * (1f - k * k * 0.85f) * dt;
             }
 
-            if (brake > 0.01f) v -= brakeDecel * brake * dt;
+            bool braking = brake > 0.01f;
+            if (braking)
+            {
+                // на высокой скорости тормоз чуть злее: 250 → 100 км/ч примерно за секунду
+                float k = 1f + 0.35f * Mathf.Clamp01(v / vMax);
+                v -= brakeDecel * brake * k * dt;
+                // пока тормоз зажат, можно уйти ниже минимальной скорости, но не до нуля
+                float floor = Mathf.Min(vMin, brakeFloorKmh * RoadConfig.KmhToMs);
+                if (v < floor) v = floor;
+            }
             else if (throttle <= 0.01f && !NitroActive)
             {
                 if (v > vMin) v -= coastDecel * dt;
             }
 
-            // ниже минимальной скорости машина сама подтягивается (раннер не останавливается)
-            if (v < vMin) v = Mathf.Min(vMin, v + acceleration * 0.8f * dt);
-            if (brake > 0.01f && v < vMin) v = vMin;
+            // отпустил тормоз ниже минимальной — машина сама подтягивается (раннер не останавливается)
+            if (!braking && v < vMin) v = Mathf.Min(vMin, v + acceleration * 0.8f * dt);
             // после нитро — плавно возвращаемся к обычному максимуму
             if (v > vMax) v = Mathf.Max(vMax, v - 7f * dt);
 
@@ -233,7 +267,11 @@ namespace NeonRush
             // --- руль ---
             float speedN = Mathf.InverseLerp(20f, maxSpeedKmh * RoadConfig.KmhToMs, SpeedMs);
             float maxLat = Mathf.Lerp(steerSpeedLow, steerSpeedHigh, speedN);
-            _latVel = Mathf.MoveTowards(_latVel, steer * maxLat, steerResponse * dt);
+            float targetLat = steer * maxLat;
+            // выпрямление и перекладка в другую сторону — быстрее, чем набор: машина не «плывёт»
+            bool settling = Mathf.Abs(targetLat) < Mathf.Abs(_latVel) || targetLat * _latVel < 0f;
+            float resp = steerResponse * (settling ? steerReturnBoost : 1f);
+            _latVel = Mathf.MoveTowards(_latVel, targetLat, resp * dt);
             _x += _latVel * dt;
 
             float half = Size.width * 0.5f;
@@ -267,6 +305,33 @@ namespace NeonRush
             _x = Mathf.Clamp(_x + _latVel * dt, 1.2f, RoadConfig.SideBarrierX - 1.2f);
             _z += SpeedMs * dt;
             NitroActive = false;
+        }
+
+        /// <summary>
+        /// Касание бортом: машину отталкивает в сторону от другой, она немного теряет скорость.
+        /// pushX — на сколько сдвинуть (со знаком), чтобы машины перестали пересекаться.
+        /// </summary>
+        public void SideBump(float pushX)
+        {
+            if (_crashed) return;
+            float half = Size.width * 0.5f;
+            _x = Mathf.Clamp(_x + pushX, 0.32f + half, RoadConfig.SideBarrierX - 0.22f - half);
+            _latVel = Mathf.Sign(pushX) * 4.5f; // отскок
+            SpeedMs *= 0.88f;
+            NitroActive = false;
+            CleanDrive = false;
+        }
+
+        /// <summary>
+        /// Удар в корму машины впереди: встаём сразу за ней и сбрасываем скорость чуть ниже её.
+        /// </summary>
+        public void RearBump(float maxZ, float otherSpeedMs)
+        {
+            if (_crashed) return;
+            if (_z > maxZ) _z = maxZ;
+            SpeedMs = Mathf.Min(SpeedMs, Mathf.Max(0f, otherSpeedMs * 0.85f));
+            NitroActive = false;
+            CleanDrive = false;
         }
 
         /// <summary>Вызывается при столкновении с машиной трафика.</summary>

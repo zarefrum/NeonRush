@@ -33,7 +33,15 @@ namespace NeonRush
         public bool wrecked;
         float _spin, _yaw, _sideVel;
 
+        // касание игроком: машину качнуло и сдвинуло, но она едет дальше
+        [System.NonSerialized] public float bumpCooldown;
+        [System.NonSerialized] public bool touched; // за задетую машину near miss не даём
+        float _bumpOffset, _bumpVel, _wobble;
+
         public CarSize Size => vis.size;
+
+        /// <summary>Где машина на самом деле (с учётом сдвига после касания).</summary>
+        public float VisualX => x + _bumpOffset;
 
         public const float SignalTime = 1.0f;
         public const float MoveTime = 1.3f;
@@ -51,6 +59,9 @@ namespace NeonRush
             minGap = 999f;
             wrecked = false;
             _spin = _yaw = _sideVel = 0f;
+            bumpCooldown = 0f;
+            touched = false;
+            _bumpOffset = _bumpVel = _wobble = 0f;
             CarBuilder.SetIndicators(vis, 0, false);
             if (vis.body != null) vis.body.localRotation = Quaternion.identity;
             Apply();
@@ -80,8 +91,34 @@ namespace NeonRush
             CarBuilder.SetIndicators(vis, 0, false);
         }
 
+        /// <summary>
+        /// Игрок задел машину, но не разбил: её толкает в сторону (pushSide = ±1) и/или вперёд,
+        /// корпус качается, потом машина возвращается в свою полосу.
+        /// </summary>
+        public void Bump(float pushSide, float forwardKick)
+        {
+            if (wrecked) return;
+            touched = true;
+            bumpCooldown = 0.35f;
+            _bumpVel += pushSide * 3.5f;
+            _wobble = pushSide * 9f;
+            if (forwardKick > 0f) speed += forwardKick;
+        }
+
         public void Tick(float dt)
         {
+            if (bumpCooldown > 0f) bumpCooldown -= dt;
+            // затухающий сдвиг после касания: машину откидывает и она плавно возвращается
+            if (_bumpOffset != 0f || _bumpVel != 0f)
+            {
+                _bumpVel += -_bumpOffset * 6f * dt;      // пружина к центру полосы
+                _bumpVel *= Mathf.Exp(-3.5f * dt);       // затухание
+                _bumpOffset += _bumpVel * dt;
+                _bumpOffset = Mathf.Clamp(_bumpOffset, -1.4f, 1.4f);
+                if (Mathf.Abs(_bumpOffset) < 0.005f && Mathf.Abs(_bumpVel) < 0.02f) _bumpOffset = _bumpVel = 0f;
+            }
+            _wobble = Mathf.MoveTowards(_wobble, 0f, 25f * dt);
+
             if (wrecked)
             {
                 speed = Mathf.MoveTowards(speed, 0f, 10f * dt);
@@ -138,8 +175,8 @@ namespace NeonRush
 
         void Apply()
         {
-            transform.position = new Vector3(x, 0f, z);
-            transform.rotation = Quaternion.Euler(0f, (oncoming ? 180f : 0f) + _yaw, 0f);
+            transform.position = new Vector3(x + _bumpOffset, 0f, z);
+            transform.rotation = Quaternion.Euler(0f, (oncoming ? 180f : 0f) + _yaw + _wobble, 0f);
             vis.SpinWheels(speed, kind == CarKind.Truck ? 0.55f : 0.36f);
         }
     }
