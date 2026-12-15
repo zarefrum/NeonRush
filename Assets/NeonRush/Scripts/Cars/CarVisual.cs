@@ -21,6 +21,53 @@ namespace NeonRush
         Quaternion[] _wheelBase;
         Vector3[] _wheelAxis;
 
+        /// <summary>Поворот передних колёс, градусы.</summary>
+        public float steerAngle;
+
+        Material _tail;
+        Color _tailBase, _tailEmi;
+        float _brake = -1f;
+
+        /// <summary>Своя копия стоп-сигналов: ярче горят только у этой машины.</summary>
+        public void OwnTailLights()
+        {
+            var src = NeonMaterials.I.tailLight;
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    if (mats[i] != src) continue;
+                    if (_tail == null)
+                    {
+                        _tail = new Material(src) { name = "TailLight (своя)" };
+                        if (_tail.HasProperty("_BaseColor")) _tailBase = _tail.GetColor("_BaseColor");
+                        if (_tail.HasProperty("_EmissionColor")) _tailEmi = _tail.GetColor("_EmissionColor");
+                    }
+                    mats[i] = _tail;
+                    changed = true;
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+            SetBrake(0f);
+        }
+
+        /// <summary>Стоп-сигналы: 0 — просто габариты, 1 — тормоз в пол.</summary>
+        public void SetBrake(float k)
+        {
+            if (_tail == null || Mathf.Abs(k - _brake) < 0.01f) return;
+            _brake = k;
+            float s = Mathf.Lerp(0.38f, 2.2f, k);
+            if (_tail.HasProperty("_BaseColor")) _tail.SetColor("_BaseColor", _tailBase * s);
+            if (_tail.HasProperty("_EmissionColor")) _tail.SetColor("_EmissionColor", _tailEmi * s);
+        }
+
+        void OnDestroy()
+        {
+            if (_tail != null) Destroy(_tail);
+        }
+
         /// <summary>Крутит колёса со скоростью машины (м/с).</summary>
         public void SpinWheels(float speedMs, float radius = 0.36f)
         {
@@ -48,7 +95,10 @@ namespace NeonRush
                 }
             }
             for (int i = 0; i < wheels.Length; i++)
-                wheels[i].localRotation = _wheelBase[i] * Quaternion.AngleAxis(_spin, _wheelAxis[i]);
+            {
+                var rot = _wheelBase[i] * Quaternion.AngleAxis(_spin, _wheelAxis[i]);
+                wheels[i].localRotation = wheels[i].name.StartsWith("Wheel_F") ? Quaternion.AngleAxis(steerAngle, Vector3.up) * rot : rot;
+            }
         }
     }
 }

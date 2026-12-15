@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace NeonRush
@@ -13,9 +13,7 @@ namespace NeonRush
     public class SpeedometerUI : MonoBehaviour
     {
         const int Tex = 512;
-        const float StartDeg = 225f, SweepDeg = 270f, MaxRpm = 9f, RedRpm = 7f;
-        static readonly float[] GearLo = { 0f, 40f, 75f, 115f, 160f, 210f };
-        static readonly float[] GearHi = { 40f, 75f, 115f, 160f, 210f, 300f };
+        const float StartDeg = 225f, SweepDeg = 270f, MaxRpm = 9f, RedRpm = 7.5f;
 
         static readonly Color Cyan = new Color(0.35f, 0.95f, 1f);
         static readonly Color NitroBlue = new Color(0.35f, 0.55f, 1f);
@@ -27,6 +25,7 @@ namespace NeonRush
         Text _speed, _gear, _unit;
         Image[] _nitroSeg;
         Image _gearBox;
+        Image _needleShadow;
         float _rpm, _rpmVel, _gearFlash;
         int _lastGear = 1;
 
@@ -51,10 +50,17 @@ namespace NeonRush
 
             var glowTex = SoftDisc(128);
             _halo = Img(t, "Halo", glowTex, Vector2.zero, new Vector2(S * 1.25f, S * 1.25f), new Color(Cyan.r, Cyan.g, Cyan.b, 0.18f));
-            Img(t, "Face", FaceTexture(), Vector2.zero, new Vector2(S, S), Color.white);
+            var m = NeonMaterials.I;
+            if (m.hudFace != null)
+            {
+                // готовые картинки: циферблат с цифрами, ниже — металлическое кольцо и стекло
+                Img(t, "Shade", glowTex, new Vector2(4, -6) * k, new Vector2(S * 1.16f, S * 1.16f), new Color(0, 0, 0, 0.55f));
+                Img(t, "Face", FromTexture(m.hudFace), Vector2.zero, new Vector2(S, S), Color.white);
+            }
+            else Img(t, "Face", FaceTexture(), Vector2.zero, new Vector2(S, S), Color.white);
 
             // светящаяся дуга оборотов (поверх белой)
-            _rpmArc = Img(t, "RpmArc", RingTexture(0.865f, 0.955f, true), Vector2.zero, new Vector2(S, S), Cyan);
+            _rpmArc = Img(t, "RpmArc", RingTexture(0.9f, 0.945f, true), Vector2.zero, new Vector2(S, S), Cyan);
             _rpmArc.type = Image.Type.Filled;
             _rpmArc.fillMethod = Image.FillMethod.Radial360;
             _rpmArc.fillOrigin = (int)Image.Origin360.Bottom;
@@ -62,7 +68,7 @@ namespace NeonRush
             _rpmArc.rectTransform.localRotation = Quaternion.Euler(0, 0, -45f);
 
             // цифры 0..9
-            for (int i = 0; i <= 9; i++)
+            for (int i = 0; i <= 9 && m.hudFace == null; i++)
             {
                 float a = (StartDeg - SweepDeg * i / MaxRpm) * Mathf.Deg2Rad;
                 var pos = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (S * 0.5f * 0.64f);
@@ -70,15 +76,26 @@ namespace NeonRush
                     i >= RedRpm ? Red : new Color(1, 1, 1, 0.92f));
                 lbl.text = i.ToString();
             }
+            if (m.hudFace == null)
+            {
             var x1000 = Label(t, font, "x1000", new Vector2(0, S * 0.24f), new Vector2(200, 30) * k, Mathf.RoundToInt(17 * k), new Color(1, 1, 1, 0.5f));
             x1000.text = "x1000 r/min";
             x1000.fontStyle = FontStyle.Italic;
+            }
 
+            var needleTex0 = NeedleTexture();
             // лампа переключения передачи
             _shift = Img(t, "ShiftLight", glowTex, new Vector2(0, S * 0.335f), new Vector2(30, 30) * k, new Color(1, 0.2f, 0.2f, 0f));
 
+            // передача — над осью, под стрелкой
+            _gearBox = Img(t, "GearBox", RoundRect(64, 80, 12), new Vector2(0f, S * 0.125f), new Vector2(46, 54) * k, Yellow);
+            _gear = Label(_gearBox.transform, font, "Gear", Vector2.zero, new Vector2(46, 54) * k, Mathf.RoundToInt(40 * k), new Color(0.05f, 0.04f, 0.06f));
+            _gear.fontStyle = FontStyle.BoldAndItalic;
+            _needleShadow = Img(t, "NeedleShadow", needleTex0, new Vector2(4f, -5f) * k, new Vector2(22 * k, S * 0.45f), new Color(0, 0, 0, 0.5f));
+            _needleShadow.rectTransform.pivot = new Vector2(0.5f, 0.06f);
+
             // стрелка: мягкое свечение + тонкая белая игла
-            var needleTex = NeedleTexture();
+            var needleTex = needleTex0;
             _needleGlow = Img(t, "NeedleGlow", glowTex, Vector2.zero, new Vector2(26, S * 0.5f) * 1f, new Color(1f, 0.3f, 0.3f, 0.35f));
             _needleGlowRT = _needleGlow.rectTransform;
             _needleGlowRT.pivot = new Vector2(0.5f, 0.08f);
@@ -89,24 +106,25 @@ namespace NeonRush
             Img(t, "Hub", SoftDisc(64, true), Vector2.zero, new Vector2(22, 22) * k, new Color(0.05f, 0.04f, 0.08f, 1f));
 
             // скорость
-            _speed = Label(t, font, "Speed", new Vector2(18 * k, -S * 0.17f), new Vector2(240, 96) * k, Mathf.RoundToInt(86 * k), Color.white);
+            _speed = Label(t, font, "Speed", new Vector2(-2 * k, -S * 0.165f), new Vector2(240, 96) * k, Mathf.RoundToInt(72 * k), Color.white);
             _speed.fontStyle = FontStyle.BoldAndItalic;
-            _speed.alignment = TextAnchor.MiddleRight;
+            _speed.alignment = TextAnchor.MiddleCenter;
             _speed.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             var sh = _speed.gameObject.AddComponent<Shadow>();
             sh.effectColor = new Color(0, 0, 0, 0.8f);
             sh.effectDistance = new Vector2(3, -3);
-            _unit = Label(t, font, "Unit", new Vector2(60 * k, -S * 0.285f), new Vector2(120, 30) * k, Mathf.RoundToInt(22 * k), new Color(1, 1, 1, 0.75f));
-            _unit.text = "KM/H";
+            _unit = Label(t, font, "Unit", new Vector2(0f, -S * 0.275f), new Vector2(120, 30) * k, Mathf.RoundToInt(22 * k), new Color(1, 1, 1, 0.75f));
+            _unit.text = "КМ/Ч";
             _unit.fontStyle = FontStyle.BoldAndItalic;
 
-            // передача — жёлтая плашка слева от скорости
-            _gearBox = Img(t, "GearBox", RoundRect(64, 80, 12), new Vector2(-S * 0.25f, -S * 0.17f), new Vector2(54, 66) * k, Yellow);
-            _gear = Label(_gearBox.transform, font, "Gear", Vector2.zero, new Vector2(54, 66) * k, Mathf.RoundToInt(48 * k), new Color(0.05f, 0.04f, 0.06f));
-            _gear.fontStyle = FontStyle.BoldAndItalic;
+            if (m.hudFace != null)
+            {
+                Img(t, "Ring", FromTexture(m.hudRing), Vector2.zero, new Vector2(S * 1.045f, S * 1.045f), Color.white);
+                Img(t, "Glass", FromTexture(m.gaugeGlass.GetTexture("_BaseMap") as Texture2D), Vector2.zero, new Vector2(S, S), new Color(1, 1, 1, 0.55f));
+            }
 
             // нитро — 12 сегментов по дуге снизу
-            var nl = Label(t, font, "NitroLabel", new Vector2(0, -S * 0.43f), new Vector2(160, 26) * k, Mathf.RoundToInt(18 * k), new Color(0.6f, 0.75f, 1f, 0.85f));
+            var nl = Label(t, font, "NitroLabel", new Vector2(0, -S * 0.385f), new Vector2(160, 26) * k, Mathf.RoundToInt(18 * k), new Color(0.6f, 0.75f, 1f, 0.85f));
             nl.text = "NITRO";
             nl.fontStyle = FontStyle.BoldAndItalic;
             _nitroSeg = new Image[12];
@@ -114,7 +132,7 @@ namespace NeonRush
             {
                 float u = (i + 0.5f) / _nitroSeg.Length;
                 float a = (-90f - 36f + 72f * u) * Mathf.Deg2Rad;  // дуга внизу ±36°
-                var pos = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (S * 0.5f * 1.06f);
+                var pos = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (S * 0.5f * 1.1f);
                 var seg = Img(t, "Nitro" + i, null, pos, new Vector2(15, 8) * k, NitroBlue);
                 seg.rectTransform.localRotation = Quaternion.Euler(0, 0, a * Mathf.Rad2Deg + 90f);
                 _nitroSeg[i] = seg;
@@ -127,22 +145,18 @@ namespace NeonRush
         {
             float kmh = p.SpeedKmh;
             int gear = p.Gear;
-            float lo = GearLo[gear - 1], hi = GearHi[gear - 1];
-            float u = Mathf.Clamp01((kmh - lo) / (hi - lo));
-            float target = gear == 1 ? Mathf.Lerp(1.0f, 7.6f, u) : Mathf.Lerp(4.0f, 8.4f, u);
-            if (p.NitroActive) target += 0.25f;
-            if (gear == 6 && u > 0.92f) target += Mathf.Sin(Time.unscaledTime * 55f) * 0.08f; // упёрлись в отсечку
             if (gear != _lastGear)
             {
                 _gearFlash = 1f;
                 _lastGear = gear;
             }
-            _rpm = Mathf.SmoothDamp(_rpm, Mathf.Min(target, MaxRpm), ref _rpmVel, 0.07f, 60f, dt);
+            _rpm = Mathf.SmoothDamp(_rpm, Mathf.Min(p.Rpm, MaxRpm), ref _rpmVel, 0.04f, 60f, dt);
 
             float tRpm = Mathf.Clamp01(_rpm / MaxRpm);
             float ang = StartDeg - SweepDeg * tRpm;
             _needle.localRotation = Quaternion.Euler(0, 0, ang - 90f);
             _needleGlowRT.localRotation = _needle.localRotation;
+            _needleShadow.rectTransform.localRotation = _needle.localRotation;
             _rpmArc.fillAmount = tRpm * 0.75f;
 
             bool red = _rpm >= RedRpm;
@@ -250,6 +264,8 @@ namespace NeonRush
             }
             return MakeSprite(px, Tex, Tex);
         }
+
+        static Sprite FromTexture(Texture2D tex) => Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
 
         static Sprite RingTexture(float rIn, float rOut, bool soft)
         {

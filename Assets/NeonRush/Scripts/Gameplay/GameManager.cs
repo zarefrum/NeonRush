@@ -37,6 +37,12 @@ namespace NeonRush
         // результаты последнего заезда
         public bool NewRecord { get; private set; }
         public long CreditsEarned { get; private set; }
+        /// <summary>Из чего сложились монеты: очки, дистанция, обгоны впритык, задания дня.</summary>
+        public int CoinScore { get; private set; }
+        public int CoinDistance { get; private set; }
+        public int CoinNear { get; private set; }
+        public int CoinQuests { get; private set; }
+        public const float TestDriveSeconds = 30f;
 
         public event Action<GameState> OnStateChanged;
         public event Action OnCarChanged;
@@ -51,6 +57,11 @@ namespace NeonRush
             ModelLibrary.SetInstance(models);
             Time.timeScale = 1f;
             Application.targetFrameRate = 120;
+            GameInput.UiLock = false;
+            gameObject.AddComponent<BombTimer>();
+            MapTheme.Apply();
+            MusicPlayer.Ensure();
+            SoundFx.Ensure();
         }
 
         void Start()
@@ -74,15 +85,7 @@ namespace NeonRush
             switch (State)
             {
                 case GameState.Title:
-                    if (GameInput.SubmitPressed) StartCountdown();
-                    if (GameInput.QuitPressed) Quit();
-                    int sw = GameInput.CarSwitch;
-                    if (sw != 0 && PlayerCarController.I != null)
-                    {
-                        PlayerCarController.I.CycleCar(sw);
-                        OnCarChanged?.Invoke();
-                    }
-                    break;
+                    break; // всем управляет MenuUI
 
                 case GameState.Countdown:
                     CountdownLeft -= Time.deltaTime;
@@ -91,20 +94,26 @@ namespace NeonRush
 
                 case GameState.Racing:
                     RaceTime += Time.deltaTime;
-                    if (GameInput.PausePressed) Pause();
+                    if (Modes.TestDrive && RaceTime >= TestDriveSeconds) ToMenu();
+                    else if (GameInput.PausePressed) Pause();
                     break;
 
                 case GameState.Paused:
                     if (GameInput.PausePressed || GameInput.SubmitPressed) Resume();
                     else if (GameInput.RestartPressed) Restart();
-                    else if (GameInput.MenuPressed) ToMenu();
+                    else if (GameInput.MenuPressed)
+                    {
+                        // свободный режим сам не заканчивается — итоги показываем по выходу
+                        if (Modes.Current == GameMode.Free && !Modes.TestDrive) ShowResults();
+                        else ToMenu();
+                    }
                     break;
 
                 case GameState.Crashed:
                     float t = Time.unscaledTime - _crashRealTime;
                     if (t > slowMotionRealSeconds)
                         Time.timeScale = Mathf.MoveTowards(Time.timeScale, 1f, Time.unscaledDeltaTime * 2f);
-                    if (t > resultsDelayRealSeconds) ShowResults();
+                    if (t > resultsDelayRealSeconds) { if (Modes.TestDrive) ToMenu(); else ShowResults(); }
                     break;
 
                 case GameState.Results:
@@ -118,6 +127,14 @@ namespace NeonRush
         public void StartRace()
         {
             if (State == GameState.Title) StartCountdown();
+        }
+
+        /// <summary>«Прокатиться»: 30 секунд в свободном режиме на любой машине, монет не даёт.</summary>
+        public void StartTestDrive(GarageCar c)
+        {
+            Garage.TestDrive = c;
+            Modes.TestDrive = true;
+            Restart();
         }
 
         void StartCountdown()
@@ -157,13 +174,25 @@ namespace NeonRush
             var data = SaveSystem.Data;
 
             long score = (long)Math.Round(s.Score);
-            NewRecord = score > data.bestScore;
-            if (NewRecord) data.bestScore = score;
+            int mode = (int)Modes.Current;
+            NewRecord = score > data.bestByMode[mode];
+            if (NewRecord) data.bestByMode[mode] = score;
+            if (mode == 0) data.bestScore = data.bestByMode[0];
             data.bestSpeedKmh = Mathf.Max(data.bestSpeedKmh, p.MaxReachedKmh);
             data.bestDistanceM = Mathf.Max(data.bestDistanceM, (float)p.Distance);
             data.bestNearMisses = Mathf.Max(data.bestNearMisses, s.NearMisses);
-            CreditsEarned = score / 100 + s.NearMisses * 5;
-            data.credits += CreditsEarned;
+            bool free = Modes.Current == GameMode.Free;
+            // новичок получает 800–1 500 за заезд, хороший заезд — до 5 000, свободный режим — почти ничего
+            CoinScore = free ? 0 : (int)(4200.0 * (1.0 - Math.Exp(-score / 160000.0)));
+            CoinDistance = free ? Mathf.Min(100, (int)(p.Distance / 200.0)) : (int)(Math.Min(p.Distance, 5000.0) * 0.12);
+            CoinNear = free ? 0 : s.NearMisses * 8;
+            int sum = CoinScore + CoinDistance + CoinNear;
+            if (sum > 5000) CoinNear = Mathf.Max(0, CoinNear - (sum - 5000));
+            sum = Mathf.Min(5000, CoinScore + CoinDistance + CoinNear);
+            data.credits += sum;
+            CoinQuests = Quests.Apply(free ? 0 : s.NearMisses, free ? 0 : s.Overtakes, p.BestCleanM, (float)p.Distance, p.MaxReachedKmh,
+                Modes.Current == GameMode.Bomb ? RaceTime : 0f);
+            CreditsEarned = sum + CoinQuests;
             data.runs++;
             SaveSystem.Save();
 
@@ -179,6 +208,9 @@ namespace NeonRush
         public void ToMenu()
         {
             _skipTitle = false;
+            if (Modes.TestDrive) MenuUI.StartScreen = MenuUI.Screen.Garage;
+            Modes.TestDrive = false;
+            Garage.TestDrive = null;
             Reload();
         }
 
@@ -190,7 +222,9 @@ namespace NeonRush
             else SceneManager.LoadScene(scene.name);
         }
 
-        static void Quit()
+        public void CarChanged() => OnCarChanged?.Invoke();
+
+        public static void Quit()
         {
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;

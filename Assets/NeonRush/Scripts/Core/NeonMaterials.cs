@@ -35,6 +35,53 @@ namespace NeonRush
         public Material aviation;       // красные огни на крышах
         public Material shopWindow;     // мягкий тёплый свет витрин
         public Material[] signsV;       // вертикальные вывески с надписями (HOTEL, OCEAN…)
+        public Material[] billboards;   // щиты с лицами команды (Art/Billboards)
+
+        [Header("Карта «Острова сакуры» (картинки рисует Blender/make_sakura_art.py)")]
+        public Material asphaltDay;
+        public Material concreteDay;
+        public Material interior;       // пластик салона
+        public Material wheelLeather;   // кожа руля
+        public Material wheelGrip;      // хваты руля (перфорация)
+        [Header("Салон и приборы (Blender/make_cockpit_art.py)")]
+        public Material dashLeather;    // кожа с зерном
+        public Material dashSuede;      // замша
+        public Material carbon;
+        public Material stitch;         // строчка
+        public Material gaugeRing;      // металл приборов
+        public Material gaugeSolid;     // ровный светящийся цвет: стрелки, лампочки
+        public Material gaugeTach;
+        public Material gaugeSpeed;
+        public Material gaugeScreen;
+        public Material gaugeDigits;
+        public Material gaugeIcons;
+        public Material gaugeGlass;
+        public Material gaugeGlassScreen;
+        public Material needleShadow;
+        public Material gaugeCharmPink;
+        public Material gaugeCharmCyan;
+        public Material mirror;
+        public Texture2D hudFace;       // спидометр в углу экрана
+        public Texture2D hudRing;
+        public Material waterDay;
+        public Material grass;
+        public Material sand;
+        public Material blossom;        // соцветия сакуры (с прозрачностью)
+        public Material leaves;         // зелёная листва
+        public Material petal;          // летящий лепесток
+        public Material petalGround;    // лепестки на земле
+        public Material sakuraTrunk;
+        public Material roofTile;
+        public Material houseWall;
+        public Material redWood;
+        public Material gold;
+        public Material stone;
+        public Material karst;          // скалы с зелёными макушками
+        public Material paperLantern;
+        public Material paving;
+        public Material skyDay;
+        public Cubemap cubeDay;
+
         public Material[] signsH;       // вывески магазинов (PIZZA, DINER…)
 
         [Header("Здания")]

@@ -1,0 +1,995 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+using Random = UnityEngine.Random;
+
+namespace NeonRush
+{
+    /// <summary>Наклон картинки, как у букв логотипа.</summary>
+    public class SkewEffect : BaseMeshEffect
+    {
+        public float k = 0.2f;
+
+        public override void ModifyMesh(VertexHelper vh)
+        {
+            if (!IsActive()) return;
+            float mid = graphic.rectTransform.rect.center.y;
+            var v = new UIVertex();
+            for (int i = 0; i < vh.currentVertCount; i++)
+            {
+                vh.PopulateUIVertex(ref v, i);
+                v.position.x += (v.position.y - mid) * k;
+                vh.SetUIVertex(v, i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Главное меню, гараж, магазин и кейсы. Экран целиком собирается заново из состояния игры методом Rebuild,
+    /// поэтому цифры на нём всегда настоящие. Работает мышью, с клавиатуры и с геймпада.
+    /// </summary>
+    public class MenuUI : MonoBehaviour
+    {
+        public enum Screen { Main, Garage, Shop, Crates }
+
+        public static MenuUI I { get; private set; }
+        /// <summary>С какого экрана начать (после «Прокатиться» возвращаемся в гараж).</summary>
+        public static Screen StartScreen = Screen.Main;
+        static string _startCar = "";
+
+        static readonly Color Cyan = new Color(0.3f, 0.95f, 1f), Pink = new Color(1f, 0.3f, 0.72f), Purple = new Color(0.62f, 0.32f, 1f);
+        static readonly Color Gold = new Color(1f, 0.82f, 0.32f), Dim = new Color(1f, 1f, 1f, 0.62f), Red = new Color(1f, 0.4f, 0.35f), Green = new Color(0.4f, 1f, 0.6f);
+        static readonly Color Glass = new Color(0.035f, 0.025f, 0.075f, 0.8f), Line = new Color(1f, 1f, 1f, 0.16f);
+
+        class Btn
+        {
+            public string key;
+            public RectTransform rt;
+            public Action act;
+            public Image fill;
+            public Color idle, hot;
+            public bool on;
+        }
+
+        public Screen Current { get; private set; }
+        /// <summary>Идёт открытие кейса (лента ещё крутится).</summary>
+        public bool Opening { get; private set; }
+        public GarageCar Won { get; private set; }
+
+        Canvas _canvas;
+        Transform _root;
+        Font _font;
+        Sprite _white, _disc;
+        readonly List<Btn> _btns = new List<Btn>();
+        string _focus = "play";
+        Vector2 _mouseWas;
+        bool _dragging, _active;
+        float _navWait, _shownCoins = -1f;
+        Text _coins, _note;
+        float _noteUntil;
+
+        // гараж
+        GarageCar _car;
+        int _paintView = -1, _strip;
+        // магазин
+        int _fRarity, _fType, _fOwned, _page;
+        // кейсы
+        int _crate;
+        long _refund;
+        bool _skip, _done;
+        string _bonus = "";
+        // окно вопроса
+        string _ask, _askYes, _askNo;
+        Action _askAct;
+
+        void Awake()
+        {
+            I = this;
+            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var w = new Texture2D(4, 4);
+            var px = new Color32[16];
+            for (int i = 0; i < 16; i++) px[i] = new Color32(255, 255, 255, 255);
+            w.SetPixels32(px);
+            w.Apply();
+            _white = Sprite.Create(w, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
+            _disc = Sprite.Create(TextureFactory.Ring(128, 64f), new Rect(0, 0, 128, 128), new Vector2(0.5f, 0.5f));
+
+            var go = new GameObject("Menu Canvas");
+            go.transform.SetParent(transform, false);
+            _canvas = go.AddComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.sortingOrder = 8; // окно ника из HUDController — поверх
+            var sc = go.AddComponent<CanvasScaler>();
+            sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            sc.referenceResolution = new Vector2(1920, 1080);
+            sc.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        }
+
+        void Start()
+        {
+            if (GameManager.I == null) return;
+            GameManager.I.OnStateChanged += OnState;
+            OnState(GameManager.I.State);
+        }
+
+        void OnDestroy()
+        {
+            if (GameManager.I != null) GameManager.I.OnStateChanged -= OnState;
+            if (I == this) I = null;
+        }
+
+        void OnState(GameState s)
+        {
+            bool menu = s == GameState.Title;
+            if (menu == _active && menu) return;
+            _active = menu;
+            _canvas.enabled = menu;
+            if (menu)
+            {
+                Showroom.Ensure();
+                _car = Garage.Find(_startCar) ?? Garage.Current;
+                _startCar = "";
+                Go(StartScreen);
+                StartScreen = Screen.Main;
+            }
+            else Showroom.Remove();
+        }
+
+        /// <summary>Сменился профиль игрока: другие монеты и машины.</summary>
+        public void Refresh()
+        {
+            _car = Garage.Current;
+            if (_active) Go(Current);
+        }
+
+        // ------------------------------------------------------------------ переходы и действия
+
+        public void Go(Screen s)
+        {
+            if (Opening) return;
+            bool changed = s != Current;
+            Current = s;
+            _ask = null;
+            _done = false;
+            Won = null;
+            _paintView = -1;
+            if (s == Screen.Main) _car = Garage.Current;
+            if (changed) _focus = s == Screen.Main ? "play" : s == Screen.Garage ? "car:" + _car?.Id : s == Screen.Shop ? "" : "open";
+            if (s == Screen.Garage) CenterStrip();
+            var sr = Showroom.I;
+            if (sr != null)
+            {
+                if (changed && s != Screen.Crates) sr.ResetView();
+                if (s == Screen.Crates) sr.ShowCrate(_crate);
+                else sr.ShowCar(_car, Garage.PaintOf(_car));
+                if (s == Screen.Main) sr.Frame(0.14f, 0.02f);
+                else if (s == Screen.Garage) sr.Frame(-0.16f, 0.2f);
+                else if (s == Screen.Shop) sr.Frame(0f, 0f);
+                else sr.Frame(0.04f, 0f);
+            }
+            Rebuild();
+        }
+
+        void CenterStrip() => _strip = Mathf.Clamp(Garage.All.IndexOf(_car) - 3, 0, Mathf.Max(0, Garage.All.Count - 8));
+
+        /// <summary>Показать машину в гараже.</summary>
+        public void View(GarageCar c)
+        {
+            if (c == null) return;
+            _car = c;
+            _paintView = -1;
+            int i = Garage.All.IndexOf(c);
+            if (i < _strip) _strip = i;
+            if (i > _strip + 7) _strip = i - 7;
+            Showroom.I?.ShowCar(c, Garage.PaintOf(c));
+            Rebuild();
+        }
+
+        void Choose()
+        {
+            Garage.Select(_car);
+            PlayerCarController.I.Rebuild();
+            SoundFx.I?.Ui(1.3f);
+            Rebuild();
+        }
+
+        public void Paint(int i)
+        {
+            if (Garage.IsOwned(_car) && Garage.PaintOwned(_car, i)) { UsePaint(i); return; }
+            _paintView = i;
+            Showroom.I?.ShowCar(_car, i);
+            Rebuild();
+        }
+
+        public bool UsePaint(int i)
+        {
+            if (!Garage.UsePaint(_car, i)) { Say("Не хватает монет"); return false; }
+            _paintView = -1;
+            Showroom.I?.ShowCar(_car, i);
+            if (_car == Garage.Current) PlayerCarController.I.Rebuild();
+            SoundFx.I?.Ui(0.8f);
+            Rebuild();
+            return true;
+        }
+
+        public void AskBuy(GarageCar c)
+        {
+            long price = Garage.PriceOf(c), have = SaveSystem.Data.credits;
+            if (have < price)
+            {
+                Ask($"«{c.name}» стоит {Fmt(price)}.\nНе хватает {Fmt(price - have)} монет — их дают за заезды и задания.", "ПОНЯТНО", null, null);
+                return;
+            }
+            Ask($"Купить «{c.name}» за {Fmt(price)}?", "КУПИТЬ", "ОТМЕНА", () =>
+            {
+                Garage.LastSetBonus = "";
+                if (!Garage.Buy(c)) return;
+                SoundFx.I?.Fanfare(1);
+                Go(Screen.Garage);
+                View(c);
+                Say(Garage.LastSetBonus != "" ? Garage.LastSetBonus : $"«{c.name}» теперь твоя!");
+            });
+        }
+
+        void Ask(string text, string yes, string no, Action act)
+        {
+            _ask = text;
+            _askYes = yes;
+            _askNo = no;
+            _askAct = act;
+            _focus = "yes";
+            Rebuild();
+        }
+
+        void Drive()
+        {
+            StartScreen = Screen.Garage;
+            _startCar = _car.Id;
+            GameManager.I.StartTestDrive(_car);
+        }
+
+        void Say(string s)
+        {
+            _noteUntil = Time.unscaledTime + 4f;
+            if (_note != null) _note.text = s;
+        }
+
+        void PickCrate(int i)
+        {
+            _crate = i;
+            Showroom.I?.ShowCrate(i);
+            Rebuild();
+        }
+
+        // ------------------------------------------------------------------ открытие кейса
+
+        /// <summary>Открыть выбранный кейс. Приз решён и записан до начала анимации.</summary>
+        public bool OpenCrate(int type)
+        {
+            if (Opening) return false;
+            if (!Garage.CanOpen(type)) { Say("Не хватает монет"); return false; }
+            _crate = type;
+            _done = false;
+            Garage.LastSetBonus = "";
+            Won = Garage.OpenCrate(type, out _refund);
+            _bonus = Garage.LastSetBonus;
+            Opening = true;
+            _skip = false;
+            StartCoroutine(Spin());
+            return true;
+        }
+
+        IEnumerator Spin()
+        {
+            var sr = Showroom.I;
+            sr.ShowCrate(_crate);
+            sr.Frame(0f, -0.1f);
+            sr.Drop();
+            Rebuild();
+            float t = 0f;
+            while (t < 0.75f && !_skip) { t += Time.unscaledDeltaTime; yield return null; }
+
+            // лента: карточки выпадают с теми же шансами, приз стоит на своём месте
+            const float cw = 214f;
+            const int winAt = 40;
+            var hold = Box(_root, 0, 350, 1560, 186, new Color(0.02f, 0.015f, 0.05f, 0.82f));
+            hold.gameObject.AddComponent<RectMask2D>();
+            var belt = new GameObject("Belt", typeof(RectTransform)).GetComponent<RectTransform>();
+            belt.SetParent(hold.transform, false);
+            for (int i = 0; i < winAt + 6; i++)
+                Card(belt, i * cw, 0, 204, 164, i == winAt ? Won : Garage.Teaser(_crate), true, 17);
+            Box(_root, 0, 350, 4, 206, Gold);
+            float stop = winAt * cw + (Random.value < 0.5f ? -1f : 1f) * Random.Range(0.36f, 0.46f) * cw; // почти на границе
+            const float dur = 3.7f;
+            int last = -1;
+            t = 0f;
+            while (t < dur && !_skip)
+            {
+                t += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+                float k = 1f - Mathf.Pow(1f - Mathf.Clamp01(t / dur), 3.3f);
+                float x = stop * k;
+                belt.anchoredPosition = new Vector2(-x, 0);
+                int n = Mathf.FloorToInt(x / cw + 0.5f);
+                if (n != last) { last = n; SoundFx.I?.Tick(); }
+                yield return null;
+            }
+            belt.anchoredPosition = new Vector2(-stop, 0);
+
+            // свет из щелей
+            var col = Garage.ColorOf(Won.rarity);
+            t = 0f;
+            while (t < 0.65f && !_skip)
+            {
+                t += Time.unscaledDeltaTime;
+                sr.Glow(col, Mathf.Clamp01(t / 0.55f));
+                yield return null;
+            }
+            bool leg = Won.rarity == Rarity.Legendary;
+            sr.Glow(col, 1f);
+            sr.Reveal(Won, leg);
+            sr.Frame(0f, 0.08f);
+            SoundFx.I?.Fanfare(leg ? 2 : Won.rarity == Rarity.Epic ? 1 : 0);
+            Clear();
+            t = 0f;
+            float wait = leg ? 1.9f : 1f;
+            _skip = false;
+            while (t < wait && !_skip) { t += Time.unscaledDeltaTime; yield return null; }
+            Opening = false;
+            _done = true;
+            _focus = _refund > 0 ? "more" : "take";
+            Rebuild();
+        }
+
+        // ------------------------------------------------------------------ постройка экранов
+
+        void Clear()
+        {
+            _btns.Clear();
+            if (_root != null) Destroy(_root.gameObject);
+            var go = new GameObject("Root", typeof(RectTransform));
+            go.transform.SetParent(_canvas.transform, false);
+            _root = go.transform;
+            _coins = null;
+            _note = null;
+        }
+
+        public void Rebuild()
+        {
+            if (!_active) return;
+            Clear();
+            TopBar();
+            if (Opening) { Txt(_root, "ENTER или клик — пропустить", 0, -490, 900, 24, Dim, TextAnchor.MiddleCenter, false); return; }
+            switch (Current)
+            {
+                case Screen.Main: Main(); break;
+                case Screen.Garage: GarageScreen(); break;
+                case Screen.Shop: Shop(); break;
+                case Screen.Crates: Crates(); break;
+            }
+            _note = Txt(_root, _noteUntil > Time.unscaledTime && _note != null ? _note.text : "", 0, 420, 1400, 30, Gold, TextAnchor.MiddleCenter);
+            if (_ask != null) Dialog();
+            if (!_btns.Exists(b => b.key == _focus && b.on)) _focus = _btns.Find(b => b.on && b.key != "back")?.key ?? "back";
+        }
+
+        void TopBar()
+        {
+            var d = SaveSystem.Data;
+            bool main = Current == Screen.Main;
+            float x = -930f;
+            if (!main && !Opening)
+            {
+                Button("back", -850, 484, 170, 54, "‹  НАЗАД", 24, Back, Purple);
+                x = -735f;
+                Txt(_root, Current == Screen.Garage ? "ГАРАЖ" : Current == Screen.Shop ? "МАГАЗИН" : "КЕЙСЫ", x + 250, 484, 500, 50, Color.white, TextAnchor.MiddleLeft);
+            }
+            else if (main) Button("nick", -770, 484, 320, 54, SaveSystem.HasNick ? "ИГРОК:  " + d.nick : "ИГРОК:  —", 24, () => HUDController.I.OpenNick(), Purple);
+            if (!main) Txt(_root, SaveSystem.HasNick ? d.nick : "", 455, 484, 400, 26, Dim, TextAnchor.MiddleRight);
+            Panel(800, 484, 250, 54);
+            Coin(_root, 708, 484, 30);
+            _coins = Txt(_root, "", 815, 484, 180, 32, Gold, TextAnchor.MiddleLeft);
+            if (_shownCoins < 0f) _shownCoins = d.credits;
+        }
+
+        void Main()
+        {
+            var logo = Txt(_root, "NEON RUSH", -530, 345, 800, 132, new Color(1f, 0.6f, 0.92f), TextAnchor.MiddleLeft);
+            var o = logo.gameObject.AddComponent<Outline>();
+            o.effectColor = new Color(1f, 0f, 0.7f, 0.35f);
+            o.effectDistance = new Vector2(2, -2);
+            Txt(_root, "ЕДЬ БЫСТРО.  ОБГОНЯЙ ВПРИТЫК.  НЕ ВРЕЖЬСЯ.", -530, 258, 800, 24, Cyan, TextAnchor.MiddleLeft);
+
+            Button("play", -690, 152, 470, 100, "ИГРАТЬ", 54, () => GameManager.I.StartRace(), Pink, true, true);
+            Button("garage", -690, 56, 470, 70, "ГАРАЖ", 34, () => Go(Screen.Garage), Purple);
+            Button("shop", -690, -24, 470, 70, "МАГАЗИН", 34, () => Go(Screen.Shop), Purple);
+            bool can = Garage.CanOpen(0);
+            Button("crates", -690, -104, 470, 70, can ? "КЕЙСЫ  ●" : "КЕЙСЫ", 34, () => Go(Screen.Crates), can ? Gold : Purple);
+
+            Button("mode-", -896, -200, 58, 62, "‹", 40, () => Mode(-1), Cyan);
+            Button("mode+", -484, -200, 58, 62, "›", 40, () => Mode(1), Cyan);
+            Panel(-690, -200, 340, 62);
+            Txt(_root, Modes.Name, -690, -200, 330, 34, Gold, TextAnchor.MiddleCenter);
+            var info = Txt(_root, Modes.Info, -690, -266, 480, 20, Dim, TextAnchor.UpperCenter, false);
+            info.horizontalOverflow = HorizontalWrapMode.Wrap;
+            info.rectTransform.sizeDelta = new Vector2(480, 56);
+            Button("map", -690, -340, 470, 60, "КАРТА:  " + Modes.MapName, 25, () => { Modes.CycleMap(); GameManager.I.ToMenu(); }, Cyan);
+
+            // задания
+            Panel(690, 226, 450, 340);
+            Txt(_root, "ЗАДАНИЯ НА СЕГОДНЯ", 690, 362, 410, 27, Cyan, TextAnchor.MiddleLeft);
+            for (int i = 0; i < 3; i++)
+            {
+                float y = 306 - i * 92;
+                bool ok = Quests.Done(i);
+                Txt(_root, Quests.Text(i), 690, y, 410, 22, ok ? Green : Color.white, TextAnchor.MiddleLeft, false);
+                Txt(_root, ok ? "готово" : "+" + Fmt(Quests.Reward), 690, y - 28, 410, 20, ok ? Green : Gold, TextAnchor.MiddleRight);
+                Txt(_root, $"{Fmt(Quests.Progress(i))} / {Fmt(Quests.Goal(i))}", 690, y - 28, 410, 18, Dim, TextAnchor.MiddleLeft, false);
+                Bar(690, y - 50, 410, 7, (float)Quests.Progress(i) / Quests.Goal(i), ok ? Green : Cyan);
+            }
+            var d = SaveSystem.Data;
+            Panel(690, -24, 450, 130);
+            Txt(_root, $"Рекорд в режиме:  <color=#FFFFFF>{Fmt(d.bestByMode[(int)Modes.Current])}</color>\nЗаездов:  <color=#FFFFFF>{d.runs}</color>\nМашин в гараже:  <color=#FFFFFF>{Garage.OwnedCount} из {Garage.All.Count}</color>", 690, -24, 410, 24, Dim, TextAnchor.MiddleLeft, false);
+
+            if (_car != null)
+            {
+                Txt(_root, _car.name, 150, -318, 900, 46, Color.white, TextAnchor.MiddleCenter);
+                Txt(_root, Garage.NameOf(_car.rarity), 150, -362, 900, 22, Garage.ColorOf(_car.rarity), TextAnchor.MiddleCenter);
+            }
+            Txt(_root, "ENTER — старт     W S — режим     A D — машина     E — карта     T — ник     K — кейсы     N B V — музыка     − + — чувствительность руля     Q — выход", 0, -436, 1880, 21, Dim, TextAnchor.MiddleCenter, false);
+            Txt(_root, "В заезде:  W — газ   S — тормоз   A D — руль   SHIFT — нитро   C — камера   X — назад   Z — зеркала   ESC — пауза        Геймпад:  триггеры, левый стик, A — нитро, Y — камера", 0, -468, 1880, 19, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, false);
+            Txt(_root, "3D-модели: Sketchfab, CC BY 4.0 — VuckyZ, vecarz, Daniel Zhabotinsky, Comrade1280, Lexyc16, Socksthecat, MACULTARTS, begemot.988888, Kitso_3d, 99.Miles, KMB3D, YadroGames (полный список — CREDITS.txt)", 0, -512, 1900, 16, new Color(1, 1, 1, 0.34f), TextAnchor.MiddleCenter, false);
+        }
+
+        void Mode(int dir)
+        {
+            Modes.CycleMode(dir);
+            RoadGenerator.I?.ApplyMode();
+            SoundFx.I?.Ui(1f);
+            Rebuild();
+        }
+
+        void NextCar(int dir)
+        {
+            PlayerCarController.I.CycleCar(dir);
+            GameManager.I.CarChanged();
+            _car = Garage.Current;
+            Showroom.I?.ShowCar(_car, Garage.PaintOf(_car));
+            Rebuild();
+        }
+
+        void GarageScreen()
+        {
+            var all = Garage.All;
+            bool own = Garage.IsOwned(_car);
+            if (Showroom.I != null && Showroom.I.Inside)
+            {
+                // в салоне панели убраны, чтобы не закрывали приборы
+                Button("cabin", 800, -484, 240, 58, "ВЫЙТИ", 24, () => { Showroom.I.SetInside(false); _focus = "cabin"; Rebuild(); }, Cyan);
+                Txt(_root, "зажми мышь — оглядеться      ESC — выйти", 0, 430, 1000, 22, Dim, TextAnchor.MiddleCenter, false);
+                return;
+            }
+            // коллекция
+            Panel(-770, 330, 320, 190);
+            Txt(_root, $"КОЛЛЕКЦИЯ  {Garage.OwnedCount} / {all.Count}", -770, 398, 284, 25, Color.white, TextAnchor.MiddleLeft);
+            for (int r = 0; r < 4; r++)
+            {
+                var list = all.FindAll(c => (int)c.rarity == r);
+                int n = list.FindAll(Garage.IsOwned).Count;
+                bool full = SaveSystem.Data.setBonus.Contains(((Rarity)r).ToString());
+                Txt(_root, Garage.NameOf((Rarity)r), -770, 362 - r * 27, 284, 19, Garage.ColorOf((Rarity)r), TextAnchor.MiddleLeft);
+                Txt(_root, full ? "собрано" : $"{n} / {list.Count}", -770, 362 - r * 27, 284, 19, full ? Green : Color.white, TextAnchor.MiddleRight);
+            }
+            Txt(_root, $"вся редкость: +{Fmt(Garage.SetBonusCoins)}", -770, 250, 284, 17, Dim, TextAnchor.MiddleLeft, false);
+
+            // лента машин
+            Button("strip-", -934, -418, 44, 150, "‹", 44, () => { _strip = Mathf.Max(0, _strip - 4); Rebuild(); }, Cyan, _strip > 0);
+            Button("strip+", 934, -418, 44, 150, "›", 44, () => { _strip = Mathf.Min(Mathf.Max(0, all.Count - 8), _strip + 4); Rebuild(); }, Cyan, _strip < all.Count - 8);
+            for (int i = 0; i < 8 && i + _strip < all.Count; i++)
+            {
+                var c = all[i + _strip];
+                float x = -784 + i * 224;
+                var b = Hot("car:" + c.Id, x, -418, 214, 164, () => View(c), c == _car ? Cyan : Garage.ColorOf(c.rarity));
+                Card(b, 0, 0, 214, 164, c, false, 18);
+                if (c == _car) Frame(b, 214, 164, Cyan, 3);
+                if (c == Garage.Current) Txt(b, "ВЫБРАНА", 0, 66, 200, 14, Green, TextAnchor.MiddleRight);
+            }
+
+            // карточка машины
+            Panel(690, 74, 470, 680);
+            Txt(_root, _car.name, 690, 378, 430, 34, Color.white, TextAnchor.MiddleLeft);
+            Txt(_root, Garage.NameOf(_car.rarity), 690, 342, 430, 20, Garage.ColorOf(_car.rarity), TextAnchor.MiddleLeft);
+            Txt(_root, own ? "в гараже" : "закрыта", 690, 342, 430, 20, own ? Green : Dim, TextAnchor.MiddleRight, false);
+            Stats(690, 300, 430, _car);
+
+            int worn = Garage.PaintOf(_car), look = _paintView >= 0 ? _paintView : worn;
+            Txt(_root, _car.sport ? "РАСКРАСКА" : "ЦВЕТ", 690, 104, 430, 20, Cyan, TextAnchor.MiddleLeft);
+            Txt(_root, Garage.PaintName(_car, look), 690, 104, 430, 20, Color.white, TextAnchor.MiddleRight, false);
+            int cols = _car.sport ? 5 : 7;
+            float step = 430f / cols;
+            for (int i = 0; i < Garage.PaintCount(_car); i++)
+            {
+                int k = i;
+                float x = 690 - 215 + step * (i % cols + 0.5f), y = 62 - i / cols * 54;
+                var b = Hot("paint:" + i, x, y, step - 10, 44, () => Paint(k), Garage.PaintColor(_car, i));
+                var fill = Box(b, 0, 0, step - 16, 38, Garage.PaintColor(_car, i));
+                if (i == 0) Txt(b, _car.sport ? "ЗАВОД" : "РОД.", 0, 0, step, 13, Color.white, TextAnchor.MiddleCenter);
+                else if (own && !Garage.PaintOwned(_car, i)) Box(b, step / 2f - 16, 12, 8, 8, Gold);
+                if (i == look) Frame(b, step - 8, 46, Color.white, 2);
+            }
+            float yy = _car.sport ? 8 : -46;
+            if (_paintView >= 0 && own)
+            {
+                int price = Garage.PaintPrice(_car, _paintView);
+                bool can = SaveSystem.Data.credits >= price;
+                Button("paintbuy", 690, yy - 4, 430, 48, can ? $"ПОКРАСИТЬ ЗА {Fmt(price)}" : $"НЕ ХВАТАЕТ {Fmt(price - SaveSystem.Data.credits)}", 22, () => UsePaint(_paintView), Gold, can);
+            }
+            else Txt(_root, own ? "жёлтая точка — краску ещё надо купить" : "красить можно свою машину, посмотреть — любую", 690, yy, 430, 16, Dim, TextAnchor.MiddleLeft, false);
+
+            if (!own) Button("main", 690, -128, 430, 66, $"КУПИТЬ ЗА {Fmt(Garage.PriceOf(_car))}", 28, () => AskBuy(_car), Gold, true, true);
+            else if (_car == Garage.Current) Button("main", 690, -128, 430, 66, "ВЫБРАНА", 28, () => { }, Green, false);
+            else Button("main", 690, -128, 430, 66, "ВЫБРАТЬ", 30, Choose, Pink, true, true);
+            Button("cabin", 580, -206, 210, 58, "САЛОН", 22, () => { Showroom.I.SetInside(true); Rebuild(); }, Cyan);
+            Button("drive", 800, -206, 210, 58, "ПРОКАТИТЬСЯ", 22, Drive, Cyan);
+            Txt(_root, "«Салон» — посмотреть изнутри, «Прокатиться» — 30 секунд", 690, -250, 450, 16, Dim, TextAnchor.MiddleCenter, false);
+            Txt(_root, "мышью крути машину, колёсико — ближе или дальше", -160, -312, 900, 18, Dim, TextAnchor.MiddleCenter, false);
+        }
+
+        static readonly string[] RarityNames = { "ВСЕ", "ОБЫЧНЫЕ", "РЕДКИЕ", "ЭПИЧЕСКИЕ", "ЛЕГЕНДАРНЫЕ" }, TypeNames = { "ВСЕ", "ГОРОДСКИЕ", "СПОРТИВНЫЕ" }, OwnNames = { "ВСЕ", "НЕ КУПЛЕНЫ", "КУПЛЕНЫ" };
+
+        void Shop()
+        {
+            Box(_root, 0, 0, 2400, 1300, new Color(0.015f, 0.01f, 0.04f, 0.55f)).transform.SetAsFirstSibling();
+            Chips("РЕДКОСТЬ", 392, RarityNames, _fRarity, i => _fRarity = i, "fr");
+            Chips("ТИП", 142, TypeNames, _fType, i => _fType = i, "ft");
+            Chips("НАЛИЧИЕ", -24, OwnNames, _fOwned, i => _fOwned = i, "fo");
+
+            var deal = Garage.Deal;
+            if (deal != null)
+            {
+                var b = Hot("deal", -780, -334, 310, 286, () => ShopClick(deal), Gold);
+                Card(b, 0, -14, 290, 200, deal, true, 22);
+                Frame(b, 310, 286, Gold, 2);
+                Txt(b, "МАШИНА ДНЯ  −30 %", 0, 120, 290, 22, Gold, TextAnchor.MiddleCenter);
+                Txt(b, Garage.IsOwned(deal) ? "уже в гараже" : $"{Fmt(Garage.PriceOf(deal))}   вместо {Fmt(Garage.BasePrice(deal))}", 0, -127, 290, 18, Garage.IsOwned(deal) ? Green : Color.white, TextAnchor.MiddleCenter);
+            }
+
+            var list = Garage.All.FindAll(c => !c.starter && (_fRarity == 0 || (int)c.rarity == _fRarity - 1) && (_fType == 0 || c.sport == (_fType == 2)) && (_fOwned == 0 || Garage.IsOwned(c) == (_fOwned == 2)));
+            list.Sort((a, c) => a.rarity != c.rarity ? a.rarity.CompareTo(c.rarity) : a.sport.CompareTo(c.sport));
+            const int per = 15;
+            int pages = Mathf.Max(1, (list.Count + per - 1) / per);
+            _page = Mathf.Clamp(_page, 0, pages - 1);
+            for (int i = 0; i < per && i + _page * per < list.Count; i++)
+            {
+                var c = list[i + _page * per];
+                var b = Hot("shop:" + c.Id, -440 + i % 5 * 300, 318 - i / 5 * 262, 288, 250, () => ShopClick(c), Garage.ColorOf(c.rarity));
+                Card(b, 0, 22, 280, 198, c, true, 22);
+                bool own = Garage.IsOwned(c);
+                bool sale = c == deal && !own;
+                Txt(b, own ? "В ГАРАЖЕ" : Fmt(Garage.PriceOf(c)) + (sale ? "   −30 %" : ""), 0, -100, 280, 24, own ? Green : SaveSystem.Data.credits >= Garage.PriceOf(c) ? Gold : Dim, TextAnchor.MiddleCenter);
+            }
+            if (list.Count == 0) Txt(_root, "Таких машин нет — поменяй фильтр слева", 160, 60, 900, 30, Dim, TextAnchor.MiddleCenter, false);
+            Button("page-", 60, -420, 70, 54, "‹", 36, () => { _page--; Rebuild(); }, Cyan, _page > 0);
+            Txt(_root, $"{_page + 1} / {pages}", 160, -420, 120, 28, Color.white, TextAnchor.MiddleCenter);
+            Button("page+", 260, -420, 70, 54, "›", 36, () => { _page++; Rebuild(); }, Cyan, _page < pages - 1);
+            Txt(_root, "Всё продаётся только за игровые монеты. Настоящих денег в игре нет.", 160, -490, 1400, 19, Dim, TextAnchor.MiddleCenter, false);
+        }
+
+        void ShopClick(GarageCar c)
+        {
+            if (!Garage.IsOwned(c)) { AskBuy(c); return; }
+            Go(Screen.Garage);
+            View(c);
+        }
+
+        void Chips(string title, float y, string[] names, int now, Action<int> set, string key)
+        {
+            Txt(_root, title, -780, y, 310, 18, Cyan, TextAnchor.MiddleLeft);
+            for (int i = 0; i < names.Length; i++)
+            {
+                int k = i;
+                Button(key + i, -780, y - 34 - i * 42, 310, 38, names[i], 18, () => { set(k); _page = 0; Rebuild(); }, i == now ? Pink : Purple, true, i == now);
+            }
+        }
+
+        static string Percent(float p) => Mathf.RoundToInt(p * 100f) + " %";
+
+        void Crates()
+        {
+            if (_done && Won != null) { WonScreen(); return; }
+            for (int i = 0; i < 3; i++)
+            {
+                int k = i;
+                var t = Garage.Crates[i];
+                float y = 290 - i * 236;
+                var b = Hot("crate" + i, -700, y, 460, 222, () => PickCrate(k), t.color);
+                Box(b, 0, 0, 456, 218, Glass);
+                Pic(b, Resources.Load<Texture2D>("Crates/" + new[] { "street", "tokyo", "gt" }[i]), -98, 34, 244, 122, Color.white);
+                Txt(b, t.name, 132, 72, 180, 25, t.color, TextAnchor.MiddleCenter);
+                Txt(b, t.hint, 132, 44, 180, 15, Dim, TextAnchor.MiddleCenter, false);
+                Coin(b, 78, 4, 22);
+                Txt(b, Fmt(t.price), 148, 4, 110, 28, SaveSystem.Data.credits >= t.price ? Gold : Dim, TextAnchor.MiddleLeft);
+                for (int r = 0; r < 4; r++)
+                {
+                    float x = -168 + r * 112;
+                    Txt(b, Percent(t.odds[r]), x, -56, 110, 24, t.odds[r] > 0f ? Garage.ColorOf((Rarity)r) : new Color(1, 1, 1, 0.25f), TextAnchor.MiddleCenter);
+                    Txt(b, new[] { "обычная", "редкая", "эпич.", "легенд." }[r], x, -84, 110, 16, t.odds[r] > 0f ? Dim : new Color(1, 1, 1, 0.2f), TextAnchor.MiddleCenter, false);
+                }
+                if (i == _crate) Frame(b, 460, 222, t.color, 3);
+            }
+            var cr = Garage.Crates[_crate];
+            Panel(720, 84, 400, 470);
+            Txt(_root, "ШАНСЫ", 720, 286, 360, 27, Cyan, TextAnchor.MiddleLeft);
+            for (int r = 0; r < 4; r++)
+            {
+                float y = 240 - r * 40;
+                var col = Garage.ColorOf((Rarity)r);
+                Txt(_root, Garage.NameOf((Rarity)r), 720, y, 360, 21, col, TextAnchor.MiddleLeft);
+                Txt(_root, Percent(cr.odds[r]), 720, y, 360, 23, Color.white, TextAnchor.MiddleRight);
+                Bar(720, y - 16, 360, 4, cr.odds[r], col);
+            }
+            int left = Garage.PityLeft;
+            Txt(_root, left > 0 ? $"До гарантии осталось: {left}" : "Следующий кейс — с гарантией!", 720, 66, 360, 24, Gold, TextAnchor.MiddleLeft);
+            Bar(720, 42, 360, 8, 1f - left / (float)Garage.PityLimit, Gold);
+            Wrapped($"Если в {Garage.PityLimit} кейсах подряд не было эпической или легендарной, следующий даст её точно.", 720, 0, 360, 17);
+            Wrapped($"Приз решается в момент оплаты и сразу записывается. Повтор возвращает {Mathf.RoundToInt(Garage.RefundPart * 100)} % цены: {Fmt((long)(cr.price * Garage.RefundPart))} монет.", 720, -80, 360, 17);
+
+            bool can = Garage.CanOpen(_crate);
+            Button("open", 100, -400, 560, 92, can ? $"ОТКРЫТЬ ЗА {Fmt(cr.price)}" : $"НЕ ХВАТАЕТ {Fmt(cr.price - SaveSystem.Data.credits)}", 36, () => OpenCrate(_crate), can ? Pink : Purple, can, true);
+            Txt(_root, "Только за игровые монеты — настоящих денег в игре нет.", 100, -476, 1000, 19, Dim, TextAnchor.MiddleCenter, false);
+        }
+
+        void WonScreen()
+        {
+            var col = Garage.ColorOf(Won.rarity);
+            Txt(_root, Garage.NameOf(Won.rarity) + (_refund > 0 ? "  ·  ПОВТОР" : "  ·  НОВАЯ МАШИНА!"), 0, 400, 1400, 32, col, TextAnchor.MiddleCenter);
+            Txt(_root, Won.name, 0, 336, 1600, 78, Color.white, TextAnchor.MiddleCenter);
+            if (_refund > 0) Txt(_root, $"Такая уже есть: вернули {Fmt(_refund)} монет", 0, 278, 1200, 25, Gold, TextAnchor.MiddleCenter);
+            if (_bonus != "") Txt(_root, _bonus, 0, 244, 1200, 25, Green, TextAnchor.MiddleCenter);
+            Panel(710, -60, 430, 260);
+            Txt(_root, "ПО СРАВНЕНИЮ С ТВОЕЙ", 710, 44, 390, 18, Cyan, TextAnchor.MiddleLeft);
+            Stats(710, 6, 390, Won);
+            var cr = Garage.Crates[_crate];
+            bool can = Garage.CanOpen(_crate);
+            Button("take", -330, -420, 330, 76, "В ГАРАЖ", 30, () => { var w = Won; Go(Screen.Garage); View(w); }, Cyan);
+            Button("more", 80, -420, 440, 76, can ? $"ЕЩЁ ОДИН ЗА {Fmt(cr.price)}" : $"НЕ ХВАТАЕТ {Fmt(cr.price - SaveSystem.Data.credits)}", 28, () => OpenCrate(_crate), can ? Pink : Purple, can, true);
+            Button("list", 470, -420, 290, 76, "К КЕЙСАМ", 28, () => Go(Screen.Crates), Purple);
+            Txt(_root, Garage.PityLeft > 0 ? $"До гарантии осталось: {Garage.PityLeft}" : "Следующий кейс — с гарантией!", 0, -490, 900, 22, Gold, TextAnchor.MiddleCenter);
+        }
+
+        void Dialog()
+        {
+            _btns.Clear(); // пока окно открыто, остальные кнопки не работают
+            Box(_root, 0, 0, 2400, 1300, new Color(0f, 0f, 0f, 0.62f));
+            Panel(0, 20, 860, 320);
+            var t = Txt(_root, _ask, 0, 84, 780, 34, Color.white, TextAnchor.MiddleCenter);
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.rectTransform.sizeDelta = new Vector2(780, 160);
+            Button("yes", _askNo == null ? 0 : 190, -74, 320, 72, _askYes, 28, () => { var a = _askAct; _ask = null; _focus = ""; Rebuild(); a?.Invoke(); }, Pink, true, true);
+            if (_askNo != null) Button("no", -190, -74, 320, 72, _askNo, 28, CloseAsk, Purple);
+        }
+
+        void CloseAsk()
+        {
+            _ask = null;
+            _focus = "";
+            Rebuild();
+        }
+
+        void Back()
+        {
+            if (_ask != null) { CloseAsk(); return; }
+            if (Opening) { _skip = true; return; }
+            if (Showroom.I != null && Showroom.I.Inside) { Showroom.I.SetInside(false); Rebuild(); return; }
+            if (_done) { Go(Screen.Crates); return; }
+            if (Current != Screen.Main) Go(Screen.Main);
+        }
+
+        // ------------------------------------------------------------------ кирпичики
+
+        static string Fmt(double v) => ScoreManager.Fmt(v);
+
+        static RectTransform Place(GameObject go, Transform parent, float x, float y, float w, float h)
+        {
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(x, y);
+            rt.sizeDelta = new Vector2(w, h);
+            return rt;
+        }
+
+        Image Box(Transform parent, float x, float y, float w, float h, Color c)
+        {
+            var go = new GameObject("Box", typeof(RectTransform));
+            Place(go, parent, x, y, w, h);
+            var i = go.AddComponent<Image>();
+            i.sprite = _white;
+            i.color = c;
+            i.raycastTarget = false;
+            return i;
+        }
+
+        void Coin(Transform parent, float x, float y, float s)
+        {
+            var i = Box(parent, x, y, s, s, Gold);
+            i.sprite = _disc;
+            var k = Box(parent, x, y, s * 0.62f, s * 0.62f, new Color(0.8f, 0.5f, 0.1f));
+            k.sprite = _disc;
+        }
+
+        void Pic(Transform parent, Texture t, float x, float y, float w, float h, Color c)
+        {
+            var go = new GameObject("Pic", typeof(RectTransform));
+            Place(go, parent, x, y, w, h);
+            var r = go.AddComponent<RawImage>();
+            r.texture = t;
+            r.color = c;
+            r.raycastTarget = false;
+        }
+
+        void Frame(Transform parent, float w, float h, Color c, float t)
+        {
+            Box(parent, 0, h / 2f, w + t, t, c);
+            Box(parent, 0, -h / 2f, w + t, t, c);
+            Box(parent, -w / 2f, 0, t, h, c);
+            Box(parent, w / 2f, 0, t, h, c);
+        }
+
+        void Panel(float x, float y, float w, float h)
+        {
+            var p = Box(_root, x, y, w, h, Glass);
+            Frame(p.transform, w, h, Line, 1.5f);
+            Box(p.transform, 0, h / 2f, w, 2.5f, new Color(Purple.r, Purple.g, Purple.b, 0.75f));
+        }
+
+        void Bar(float x, float y, float w, float h, float k, Color c)
+        {
+            Box(_root, x, y, w, h, new Color(1, 1, 1, 0.12f));
+            k = Mathf.Clamp01(k);
+            if (k > 0f) Box(_root, x - w / 2f + w * k / 2f, y, w * k, h, c);
+        }
+
+        Text Txt(Transform parent, string s, float x, float y, float w, int size, Color c, TextAnchor a, bool bold = true)
+        {
+            var go = new GameObject("Text", typeof(RectTransform));
+            Place(go, parent, x, y, w, size * 1.4f);
+            var t = go.AddComponent<Text>();
+            t.font = _font;
+            t.fontSize = size;
+            t.fontStyle = bold ? FontStyle.BoldAndItalic : FontStyle.Normal;
+            t.alignment = a;
+            t.color = c;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.raycastTarget = false;
+            t.text = s;
+            // длинное имя не вылезает из карточки
+            if (bold && s.Length > 0 && !s.Contains("\n"))
+            {
+                float need = t.preferredWidth;
+                if (need > w) t.fontSize = Mathf.Max(11, Mathf.FloorToInt(size * w / need));
+            }
+            var sh = go.AddComponent<Shadow>();
+            sh.effectColor = new Color(0, 0, 0, 0.6f);
+            sh.effectDistance = new Vector2(1.5f, -1.5f);
+            return t;
+        }
+
+        void Wrapped(string s, float x, float y, float w, int size)
+        {
+            var t = Txt(_root, s, x, y, w, size, Dim, TextAnchor.MiddleLeft, false);
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.rectTransform.sizeDelta = new Vector2(w, size * 5f);
+        }
+
+        /// <summary>Место, которое реагирует на мышь и фокус; содержимое кладут внутрь.</summary>
+        Transform Hot(string key, float x, float y, float w, float h, Action act, Color accent)
+        {
+            var f = Box(_root, x, y, w, h, Glass);
+            _btns.Add(new Btn { key = key, rt = f.rectTransform, act = act, fill = f, idle = Glass, hot = new Color(accent.r * 0.6f, accent.g * 0.6f, accent.b * 0.6f, 0.75f), on = true });
+            return f.transform;
+        }
+
+        void Button(string key, float x, float y, float w, float h, string text, int size, Action act, Color accent, bool on = true, bool strong = false)
+        {
+            var idle = !on ? new Color(0.06f, 0.05f, 0.1f, 0.7f) : strong ? new Color(accent.r * 0.55f, accent.g * 0.55f, accent.b * 0.55f, 0.88f) : Glass;
+            var f = Box(_root, x, y, w, h, idle);
+            f.gameObject.AddComponent<SkewEffect>();
+            var edge = Box(f.transform, 0, -h / 2f + 1.5f, w, 3f, on ? accent : Line);
+            edge.rectTransform.anchoredPosition += new Vector2((-h / 2f + 1.5f) * 0.2f, 0f);
+            Txt(f.transform, text, 0, 1, w - 26, size, on ? Color.white : new Color(1, 1, 1, 0.42f), TextAnchor.MiddleCenter);
+            _btns.Add(new Btn { key = key, rt = f.rectTransform, act = act, fill = f, idle = idle, hot = new Color(accent.r * 0.85f, accent.g * 0.85f, accent.b * 0.85f, 0.95f), on = on });
+        }
+
+        /// <summary>Карточка машины: картинка, имя, цвет редкости. Закрытая — тёмный силуэт с замком.</summary>
+        void Card(Transform parent, float x, float y, float w, float h, GarageCar c, bool clear, int size)
+        {
+            var go = new GameObject("Card", typeof(RectTransform));
+            var t = Place(go, parent, x, y, w, h);
+            var col = Garage.ColorOf(c.rarity);
+            bool open = clear || Garage.IsOwned(c);
+            float lit = open ? 0.16f : 0.3f; // на светлом фоне силуэт виднее
+            Box(t, 0, 0, w - 4, h - 4, new Color(col.r * lit, col.g * lit, col.b * lit, 0.92f));
+            float pw = w - 8, ph = pw * 216f / 384f;
+            Pic(t, CarThumbs.Get(c), 0, h * 0.09f, pw, ph, open ? Color.white : new Color(0.02f, 0.015f, 0.04f, 1f));
+            if (!open)
+            {
+                // замок
+                Box(t, 0, h * 0.07f, 26, 20, new Color(1, 1, 1, 0.85f));
+                Box(t, -8, h * 0.07f + 16, 4, 14, new Color(1, 1, 1, 0.85f));
+                Box(t, 8, h * 0.07f + 16, 4, 14, new Color(1, 1, 1, 0.85f));
+                Box(t, 0, h * 0.07f + 23, 20, 4, new Color(1, 1, 1, 0.85f));
+            }
+            Txt(t, c.name, 0, -h / 2f + size * 0.95f + 4, w - 16, size, Color.white, TextAnchor.MiddleCenter);
+            Box(t, 0, -h / 2f + 3, w - 4, 4, col);
+        }
+
+        static readonly string[] StatNames = { "Скорость", "Разгон", "Управление", "Тормоза" };
+
+        /// <summary>Полоски характеристик; стрелка показывает, лучше или хуже выбранной сейчас машины.</summary>
+        void Stats(float x, float y, float w, GarageCar c)
+        {
+            var a = Garage.Stats(c);
+            var b = Garage.Stats(Garage.Current);
+            for (int i = 0; i < 4; i++)
+            {
+                float yy = y - i * 46;
+                Txt(_root, StatNames[i], x, yy, w, 19, Color.white, TextAnchor.MiddleLeft, false);
+                float d = a[i] - b[i];
+                string mark = c == Garage.Current || Mathf.Abs(d) < 0.015f ? "=" : d > 0f ? "▲" : "▼";
+                Txt(_root, (i == 0 ? Mathf.RoundToInt(PlayerCarController.I.maxSpeedKmh * c.speed) + " км/ч   " : "") + mark, x, yy, w, 18, mark == "=" ? Dim : d > 0f ? Green : Red, TextAnchor.MiddleRight);
+                Bar(x, yy - 18, w, 7, Mathf.Max(0.04f, a[i]), Garage.ColorOf(c.rarity));
+                Box(_root, x - w / 2f + w * Mathf.Clamp01(b[i]), yy - 18, 3, 13, Color.white); // отметка твоей машины
+            }
+        }
+
+        // ------------------------------------------------------------------ управление
+
+        void Update()
+        {
+            if (!_active || _root == null) return;
+            float dt = Time.unscaledDeltaTime;
+            _shownCoins = Mathf.MoveTowards(_shownCoins, SaveSystem.Data.credits, dt * Mathf.Max(3000f, Mathf.Abs(_shownCoins - SaveSystem.Data.credits) * 4f));
+            if (_coins != null) _coins.text = Fmt(Mathf.Round(_shownCoins));
+            if (_note != null && _noteUntil < Time.unscaledTime) _note.text = "";
+            if (GameInput.Auto == null && !GameInput.UiLock) ReadInput(dt);
+            foreach (var b in _btns)
+            {
+                bool hot = b.on && b.key == _focus;
+                b.fill.color = Color.Lerp(b.fill.color, hot ? b.hot : b.idle, 1f - Mathf.Exp(-16f * dt));
+                float s = Mathf.Lerp(b.rt.localScale.x, hot ? 1.025f : 1f, 1f - Mathf.Exp(-16f * dt));
+                b.rt.localScale = new Vector3(s, s, 1f);
+            }
+        }
+
+        public bool Press(string key)
+        {
+            var b = _btns.Find(q => q.key == key && q.on);
+            if (b == null) return false;
+            _focus = key;
+            SoundFx.I?.Ui(1f);
+            b.act();
+            return true;
+        }
+
+        void ReadInput(float dt)
+        {
+#if ENABLE_INPUT_SYSTEM
+            var k = Keyboard.current;
+            var g = Gamepad.current;
+            var m = Mouse.current;
+            bool Key1(Key q) => k != null && k[q].wasPressedThisFrame;
+
+            bool submit = Key1(Key.Enter) || Key1(Key.NumpadEnter) || Key1(Key.Space) || g != null && g.buttonSouth.wasPressedThisFrame;
+            bool back = Key1(Key.Escape) || Key1(Key.Backspace) || g != null && g.buttonEast.wasPressedThisFrame;
+            bool click = m != null && m.leftButton.wasPressedThisFrame;
+
+            if (Opening)
+            {
+                if (submit || back || click) _skip = true;
+                return;
+            }
+
+            // мышь: наведение, нажатие, вращение машины
+            if (m != null)
+            {
+                Vector2 pos = m.position.ReadValue();
+                Btn over = null;
+                for (int i = _btns.Count - 1; i >= 0 && over == null; i--)
+                    if (_btns[i].on && RectTransformUtility.RectangleContainsScreenPoint(_btns[i].rt, pos, null)) over = _btns[i];
+                if (over != null && (pos - _mouseWas).sqrMagnitude > 1f) _focus = over.key;
+                _mouseWas = pos;
+                if (click && over != null) { Press(over.key); return; }
+                if (click && _ask == null) _dragging = true;
+                if (!m.leftButton.isPressed) _dragging = false;
+                if (_dragging) Showroom.I?.Drag(m.delta.ReadValue() * (1080f / Mathf.Max(1, UnityEngine.Screen.height)));
+                float wheel = m.scroll.ReadValue().y;
+                if (Mathf.Abs(wheel) > 0.01f)
+                {
+                    float s = Mathf.Sign(wheel);
+                    if (Current == Screen.Shop) Press(s > 0f ? "page-" : "page+");
+                    else if (Current == Screen.Garage && pos.y < UnityEngine.Screen.height * 0.22f) Press(s > 0f ? "strip-" : "strip+");
+                    else Showroom.I?.Zoom(s);
+                    return;
+                }
+            }
+            if (g != null && _ask == null)
+            {
+                var rs = g.rightStick.ReadValue();
+                if (rs.sqrMagnitude > 0.04f) Showroom.I?.Drag(rs * dt * 620f);
+            }
+
+            if (submit) { Press(_focus); return; }
+            if (back) { Back(); return; }
+
+            bool main = Current == Screen.Main && _ask == null;
+            if (main)
+            {
+                if (Key1(Key.W)) { Mode(-1); return; }
+                if (Key1(Key.S)) { Mode(1); return; }
+                if (Key1(Key.A)) { NextCar(-1); return; }
+                if (Key1(Key.D)) { NextCar(1); return; }
+                if (Key1(Key.E)) { Press("map"); return; }
+                if (Key1(Key.T)) { Press("nick"); return; }
+                if (Key1(Key.K)) { Go(Screen.Crates); return; }
+                if (Key1(Key.Q)) { GameManager.Quit(); return; }
+            }
+
+            // стрелки, крестовина и левый стик двигают выделение
+            Vector2 dir = Vector2.zero;
+            if (Key1(Key.LeftArrow) || !main && Key1(Key.A) || g != null && g.dpad.left.wasPressedThisFrame) dir.x = -1f;
+            if (Key1(Key.RightArrow) || !main && Key1(Key.D) || g != null && g.dpad.right.wasPressedThisFrame) dir.x = 1f;
+            if (Key1(Key.UpArrow) || !main && Key1(Key.W) || g != null && g.dpad.up.wasPressedThisFrame) dir.y = 1f;
+            if (Key1(Key.DownArrow) || !main && Key1(Key.S) || g != null && g.dpad.down.wasPressedThisFrame) dir.y = -1f;
+            _navWait -= dt;
+            if (g != null && dir == Vector2.zero)
+            {
+                var ls = g.leftStick.ReadValue();
+                if (ls.magnitude < 0.5f) _navWait = 0f;
+                else if (_navWait <= 0f)
+                {
+                    _navWait = 0.22f;
+                    dir = Mathf.Abs(ls.x) > Mathf.Abs(ls.y) ? new Vector2(Mathf.Sign(ls.x), 0f) : new Vector2(0f, Mathf.Sign(ls.y));
+                }
+            }
+            if (dir != Vector2.zero) Move(dir);
+#endif
+        }
+
+        void Move(Vector2 dir)
+        {
+            var from = _btns.Find(b => b.key == _focus);
+            if (from == null) { _focus = _btns.Find(b => b.on)?.key; return; }
+            // в ленте гаража вправо-влево листает машины
+            if (_focus.StartsWith("car:") && dir.x != 0f)
+            {
+                int i = Garage.All.IndexOf(_car) + (int)dir.x;
+                if (i >= 0 && i < Garage.All.Count)
+                {
+                    _focus = "car:" + Garage.All[i].Id;
+                    View(Garage.All[i]);
+                }
+                return;
+            }
+            Btn best = null;
+            float score = float.MaxValue;
+            Vector2 p = from.rt.anchoredPosition;
+            foreach (var b in _btns)
+            {
+                if (!b.on || b == from) continue;
+                var d = b.rt.anchoredPosition - p;
+                float along = Vector2.Dot(d, dir), side = Mathf.Abs(dir.x != 0f ? d.y : d.x);
+                if (along < 4f) continue;
+                float s = along + side * 2.2f;
+                if (s < score) { score = s; best = b; }
+            }
+            if (best == null) return;
+            _focus = best.key;
+            SoundFx.I?.Ui(1.5f);
+        }
+    }
+}

@@ -15,10 +15,80 @@ namespace NeonRush
         public class AutoInput
         {
             public float throttle, brake, steer;
-            public bool nitro;
+            public bool nitro, lookBack;
         }
 
         public static AutoInput Auto;
+
+        /// <summary>Открыто окно (ввод ника, кейс) — обычные клавиши игры не срабатывают.</summary>
+        public static bool UiLock;
+        static bool Blocked => Auto != null || UiLock;
+
+#if ENABLE_INPUT_SYSTEM
+        static bool Down(Key key)
+        {
+            var k = Keyboard.current;
+            return !Blocked && k != null && k[key].wasPressedThisFrame;
+        }
+        /// <summary>Удерживать — взгляд назад (X или нажатый правый стик).</summary>
+        public static bool LookBack
+        {
+            get
+            {
+                if (Auto != null) return Auto.lookBack;
+                var k = Keyboard.current;
+                var g = Gamepad.current;
+                return !UiLock && (k != null && k.xKey.isPressed || g != null && g.rightStickButton.isPressed);
+            }
+        }
+        public static bool MirrorsPressed => Down(Key.Z);
+
+        static float _rumbleLeft;
+        static bool _rumbling;
+
+        /// <summary>Вибрация геймпада: сила 0..1 и сколько секунд.</summary>
+        public static void Rumble(float power, float seconds)
+        {
+            var g = Gamepad.current;
+            if (Auto != null || g == null) return;
+            g.SetMotorSpeeds(Mathf.Clamp01(power), Mathf.Clamp01(power * 0.7f));
+            _rumbleLeft = Mathf.Max(_rumbleLeft, seconds);
+            _rumbling = true;
+        }
+
+        public static void TickRumble(bool stop)
+        {
+            if (!_rumbling) return;
+            _rumbleLeft -= Time.unscaledDeltaTime;
+            if (_rumbleLeft > 0f && !stop) return;
+            _rumbleLeft = 0f;
+            _rumbling = false;
+            Gamepad.current?.ResetHaptics();
+        }
+
+        public static bool NickPressed => Down(Key.T);
+        public static bool CratePressed => Down(Key.K);
+        public static bool MapPressed => Down(Key.E);
+        public static bool NextTrack => Down(Key.N);
+        public static bool PrevTrack => Down(Key.B);
+        public static bool MusicToggle => Down(Key.V);
+        public static int SteerSens => Down(Key.Minus) || Down(Key.NumpadMinus) ? -1 : Down(Key.Equals) || Down(Key.NumpadPlus) ? 1 : 0;
+        public static int ModeSwitch => Down(Key.W) || Down(Key.UpArrow) ? -1 : Down(Key.S) || Down(Key.DownArrow) ? 1 : 0;
+#else
+        static bool Down(KeyCode key) => !Blocked && Input.GetKeyDown(key);
+        public static bool LookBack => Auto != null ? Auto.lookBack : !UiLock && Input.GetKey(KeyCode.X);
+        public static bool MirrorsPressed => Down(KeyCode.Z);
+        public static void Rumble(float power, float seconds) { }
+        public static void TickRumble(bool stop) { }
+        public static bool NickPressed => Down(KeyCode.T);
+        public static bool CratePressed => Down(KeyCode.K);
+        public static bool MapPressed => Down(KeyCode.E);
+        public static bool NextTrack => Down(KeyCode.N);
+        public static bool PrevTrack => Down(KeyCode.B);
+        public static bool MusicToggle => Down(KeyCode.V);
+        public static int SteerSens => Down(KeyCode.Minus) || Down(KeyCode.KeypadMinus) ? -1 : Down(KeyCode.Equals) || Down(KeyCode.KeypadPlus) ? 1 : 0;
+        public static int ModeSwitch => Down(KeyCode.W) || Down(KeyCode.UpArrow) ? -1 : Down(KeyCode.S) || Down(KeyCode.DownArrow) ? 1 : 0;
+#endif
 
         public static float Throttle
         {
@@ -73,7 +143,9 @@ namespace NeonRush
                 var g = Gamepad.current;
                 if (g != null)
                 {
-                    float s = g.leftStick.ReadValue().x;
+                    // мёртвая зона 8 %, у центра стик мягче — легче держать полосу
+                    float raw = g.leftStick.ReadUnprocessedValue().x;
+                    float s = Mathf.Sign(raw) * Mathf.Pow(Mathf.Clamp01((Mathf.Abs(raw) - 0.08f) / 0.88f), 1.35f);
                     if (Mathf.Abs(s) > Mathf.Abs(v)) v = s;
                 }
 #elif ENABLE_LEGACY_INPUT_MANAGER
@@ -106,7 +178,7 @@ namespace NeonRush
         {
             get
             {
-                if (Auto != null) return false;
+                if (Blocked) return false;
 #if ENABLE_INPUT_SYSTEM
                 var k = Keyboard.current;
                 var g = Gamepad.current;
@@ -124,7 +196,7 @@ namespace NeonRush
         {
             get
             {
-                if (Auto != null) return false;
+                if (Blocked) return false;
 #if ENABLE_INPUT_SYSTEM
                 var k = Keyboard.current;
                 var g = Gamepad.current;
@@ -143,7 +215,7 @@ namespace NeonRush
         {
             get
             {
-                if (Auto != null) return false;
+                if (Blocked) return false;
 #if ENABLE_INPUT_SYSTEM
                 var k = Keyboard.current;
                 var g = Gamepad.current;
@@ -161,7 +233,7 @@ namespace NeonRush
         {
             get
             {
-                if (Auto != null) return false;
+                if (Blocked) return false;
 #if ENABLE_INPUT_SYSTEM
                 var k = Keyboard.current;
                 return k != null && k.rKey.wasPressedThisFrame;
@@ -177,7 +249,7 @@ namespace NeonRush
         {
             get
             {
-                if (Auto != null) return false;
+                if (Blocked) return false;
 #if ENABLE_INPUT_SYSTEM
                 var k = Keyboard.current;
                 var g = Gamepad.current;
@@ -196,7 +268,7 @@ namespace NeonRush
         {
             get
             {
-                if (Auto != null) return 0;
+                if (Blocked) return 0;
 #if ENABLE_INPUT_SYSTEM
                 var k = Keyboard.current;
                 var g = Gamepad.current;
@@ -219,7 +291,7 @@ namespace NeonRush
         {
             get
             {
-                if (Auto != null) return false;
+                if (Blocked) return false;
 #if ENABLE_INPUT_SYSTEM
                 var k = Keyboard.current;
                 return k != null && k.qKey.wasPressedThisFrame;

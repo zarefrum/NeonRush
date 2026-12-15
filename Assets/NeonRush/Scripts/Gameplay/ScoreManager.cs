@@ -47,6 +47,21 @@ namespace NeonRush
 
         void Awake() => I = this;
 
+        public void Popup(string text, Color c, bool big) => OnPopup?.Invoke(text, c, big);
+
+        /// <summary>×2 на встречной полосе, почти ничего в свободном режиме.</summary>
+        static double Factor => Modes.ScoreFactor * (OnWrongSide ? 2 : 1);
+        public static bool OnWrongSide => Modes.OncomingRoad && PlayerCarController.I != null && PlayerCarController.I.X < 0f;
+        void Gain(double v) => Score += v * Factor;
+
+        /// <summary>Не смертельный удар: комбо пропадает, множитель падает вдвое.</summary>
+        public void Touch()
+        {
+            Combo = 0;
+            SetMultiplier(Mathf.Max(1, Multiplier / 2));
+            BombTimer.I?.OnHit();
+        }
+
         void Update()
         {
             var gm = GameManager.I;
@@ -60,7 +75,7 @@ namespace NeonRush
             if (v > 80f)
             {
                 float d = v - 80f;
-                Score += distanceK * d * d * dt * Multiplier;
+                Gain(distanceK * d * d * dt * Multiplier);
             }
 
             // HIGH SPEED
@@ -72,9 +87,9 @@ namespace NeonRush
                     _highTimer = 0f;
                     MultiplierUp();
                     int bonus = highSpeedBonus * Multiplier;
-                    Score += bonus;
+                    Gain(bonus);
                     _calmTimer = 0f;
-                    OnPopup?.Invoke($"HIGH SPEED +{Fmt(bonus)}", Yellow, false);
+                    OnPopup?.Invoke($"HIGH SPEED +{Fmt(bonus * Factor)}", Yellow, false);
                 }
             }
             else _highTimer = 0f;
@@ -110,6 +125,7 @@ namespace NeonRush
         {
             Overtakes++;
             PlayerCarController.I?.AddNitro(0.025f);
+            BombTimer.I?.OnOvertake(false);
         }
 
         public void NearMiss(float gap, float speedKmh, float maxGap)
@@ -126,14 +142,15 @@ namespace NeonRush
             MultiplierUp();
 
             int total = bonus * Multiplier;
-            Score += total;
-            OnPopup?.Invoke($"NEAR MISS +{Fmt(total)}", Cyan, true);
+            Gain(total);
+            BombTimer.I?.OnOvertake(true);
+            OnPopup?.Invoke($"NEAR MISS +{Fmt(total * Factor)}", Cyan, true);
 
             if (Combo >= 2)
             {
                 int extra = 250 * Combo * Multiplier;
-                Score += extra;
-                OnPopup?.Invoke($"COMBO ×{Combo} +{Fmt(extra)}", Pink, false);
+                Gain(extra);
+                OnPopup?.Invoke($"COMBO ×{Combo} +{Fmt(extra * Factor)}", Pink, false);
             }
 
             PlayerCarController.I?.AddNitro(0.14f);

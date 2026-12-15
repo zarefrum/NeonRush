@@ -12,7 +12,7 @@ namespace NeonRush
         public static TrafficSpawner I { get; private set; }
 
         public float spawnAhead = 330f;
-        public float despawnBehind = 45f;
+        public float despawnBehind = 120f; // машины позади видны в зеркалах
         public int baseCount = 16;
         public int countPerLevel = 3;
         public int maxCount = 40;
@@ -20,6 +20,7 @@ namespace NeonRush
 
         public readonly List<TrafficCar> Active = new List<TrafficCar>();
         readonly List<TrafficCar> _oncoming = new List<TrafficCar>();
+        public List<TrafficCar> Oncoming => _oncoming;
         readonly Dictionary<CarKind, Stack<TrafficCar>> _pool = new Dictionary<CarKind, Stack<TrafficCar>>();
         Transform _container;
         bool _prewarmed;
@@ -69,6 +70,7 @@ namespace NeonRush
             _lastState = state;
 
             Follow(dt);
+            FollowOncoming(dt);
 
             for (int i = Active.Count - 1; i >= 0; i--)
             {
@@ -85,7 +87,7 @@ namespace NeonRush
             {
                 var c = _oncoming[i];
                 c.Tick(dt);
-                if (c.z < pz - 60f)
+                if (c.z < pz - 130f)
                 {
                     Release(c);
                     _oncoming.RemoveAt(i);
@@ -93,8 +95,12 @@ namespace NeonRush
             }
 
             // новые машины появляются далеко впереди (в дымке)
-            if (Active.Count < TargetCount) TrySpawn(pz + spawnAhead + Random.Range(0f, 60f));
-            if (_oncoming.Count < oncomingCount) SpawnOncoming(pz + spawnAhead + Random.Range(40f, 160f));
+            // считаем только тех, кто рядом и впереди: машины в зеркалах не уменьшают поток
+            int near = 0, nearOn = 0;
+            foreach (var c in Active) if (c.z > pz - 45f) near++;
+            foreach (var c in _oncoming) if (c.z > pz - 60f) nearOn++;
+            if (near < TargetCount) TrySpawn(pz + spawnAhead + Random.Range(0f, 60f));
+            if (nearOn < oncomingCount) SpawnOncoming(pz + spawnAhead + Random.Range(40f, 160f));
 
             if (GameManager.I == null || GameManager.I.State == GameState.Racing)
                 LaneChanges(dt);
@@ -150,6 +156,23 @@ namespace NeonRush
                 desired = Mathf.Max(0f, desired);
                 float rate = desired < c.speed ? 9f : 2.5f;
                 c.speed = Mathf.MoveTowards(c.speed, desired, rate * dt);
+            }
+        }
+
+        /// <summary>Встречные не въезжают друг в друга и в разбитые машины.</summary>
+        void FollowOncoming(float dt)
+        {
+            foreach (var c in _oncoming)
+            {
+                if (c.wrecked) continue;
+                float desired = c.baseSpeed;
+                foreach (var o in _oncoming)
+                {
+                    if (o == c || o.lane != c.lane) continue;
+                    float gap = (c.z - c.Size.length / 2f) - (o.z + o.Size.length / 2f);
+                    if (gap > -1f && gap < 22f) desired = Mathf.Min(desired, (o.wrecked ? 0f : o.speed) + (gap - 8f) * 0.3f);
+                }
+                c.speed = Mathf.MoveTowards(c.speed, Mathf.Max(0f, desired), (desired < c.speed ? 12f : 3f) * dt);
             }
         }
 
@@ -255,7 +278,14 @@ namespace NeonRush
             var kind = RandomKind();
             int lane = Random.Range(0, RoadConfig.LaneCount);
             foreach (var o in _oncoming)
-                if (o.lane == lane && Mathf.Abs(o.z - z) < 25f) return;
+                if (o.lane == lane && Mathf.Abs(o.z - z) < 30f) return;
+            if (Modes.OncomingRoad)
+            {
+                // на встречке всегда есть куда увернуться: рядом не больше двух машин
+                int near = 0;
+                foreach (var o in _oncoming) if (Mathf.Abs(o.z - z) < 45f) near++;
+                if (near >= 2) return;
+            }
             var car = Get(kind);
             car.Init(lane, z, Random.Range(75f, 115f) * RoadConfig.KmhToMs, true);
             _oncoming.Add(car);

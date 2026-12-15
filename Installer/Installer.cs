@@ -1,9 +1,11 @@
-// Neon Rush — простой установщик. Игра лежит внутри exe как ресурс game.zip.
+﻿// Neon Rush — простой установщик. Игра лежит внутри exe: game.lz (сильное сжатие) или game.zip.
+// Без окна: NeonRush_Setup.exe -unpack "папка"
 using System;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -13,10 +15,16 @@ class Setup : Form
     CheckBox shortcut, launch;
 
     [STAThread]
-    static void Main()
+    static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "-unpack")
+        {
+            try { Unpack(args[1], delegate { }); return 0; }
+            catch { return 1; }
+        }
         Application.EnableVisualStyles();
         Application.Run(new Setup());
+        return 0;
     }
 
     Setup()
@@ -47,7 +55,7 @@ class Setup : Form
         launch = new CheckBox { Text = "Запустить после установки", Checked = true, AutoSize = true, Location = new Point(20, 186) };
 
         bar = new ProgressBar { Location = new Point(20, 222), Width = 480, Height = 18 };
-        status = new Label { Text = "Нужно ~220 МБ на диске.", ForeColor = Color.FromArgb(170, 170, 200),
+        status = new Label { Text = "Нужно ~450 МБ на диске.", ForeColor = Color.FromArgb(170, 170, 200),
             AutoSize = true, Location = new Point(20, 248) };
 
         install = new Button { Text = "Установить", Location = new Point(380, 252), Size = new Size(120, 34),
@@ -68,28 +76,72 @@ class Setup : Form
 
     void Ui(Action a) { BeginInvoke(a); }
 
+    /// <summary>Куда положить файл; null — если путь выходит за папку игры.</summary>
+    static string Dest(string dir, string name)
+    {
+        string root = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string dest = Path.GetFullPath(Path.Combine(root, name));
+        if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return null;
+        Directory.CreateDirectory(Path.GetDirectoryName(dest));
+        return dest;
+    }
+
+    static void Unpack(string dir, Action<int, string> step)
+    {
+        Directory.CreateDirectory(dir);
+        var asm = Assembly.GetExecutingAssembly();
+        var packed = asm.GetManifestResourceStream("game.lz");
+        if (packed == null)
+        {
+            using (var s = asm.GetManifestResourceStream("game.zip"))
+            using (var zip = new ZipArchive(s, ZipArchiveMode.Read))
+            {
+                int i = 0;
+                foreach (var e in zip.Entries)
+                {
+                    string dest = e.FullName.EndsWith("/") ? null : Dest(dir, e.FullName);
+                    if (dest != null) e.ExtractToFile(dest, true);
+                    step(++i * 100 / zip.Entries.Count, e.Name);
+                }
+            }
+            return;
+        }
+        using (packed)
+        using (var r = new BinaryReader(new LzmaReader(packed), Encoding.UTF8))
+        {
+            int n = r.ReadInt32();
+            var names = new string[n];
+            var sizes = new long[n];
+            long total = 0, done = 0;
+            for (int i = 0; i < n; i++)
+            {
+                names[i] = Encoding.UTF8.GetString(r.ReadBytes(r.ReadInt32()));
+                sizes[i] = r.ReadInt64();
+                total += sizes[i];
+            }
+            var buf = new byte[1 << 20];
+            for (int i = 0; i < n; i++)
+            {
+                string dest = Dest(dir, names[i]);
+                using (Stream o = dest != null ? File.Create(dest) : Stream.Null)
+                    for (long left = sizes[i]; left > 0;)
+                    {
+                        int k = r.Read(buf, 0, (int)Math.Min(buf.Length, left));
+                        if (k <= 0) throw new EndOfStreamException("установщик скачался не полностью");
+                        o.Write(buf, 0, k);
+                        left -= k;
+                        done += k;
+                        step((int)(done * 100 / total), Path.GetFileName(names[i]));
+                    }
+            }
+        }
+    }
+
     void Work(string dir, bool mkLink, bool run)
     {
         try
         {
-            Directory.CreateDirectory(dir);
-            var asm = Assembly.GetExecutingAssembly();
-            using (var s = asm.GetManifestResourceStream("game.zip"))
-            using (var zip = new ZipArchive(s, ZipArchiveMode.Read))
-            {
-                int total = zip.Entries.Count, i = 0;
-                string root = Path.GetFullPath(dir) + Path.DirectorySeparatorChar;
-                foreach (var e in zip.Entries)
-                {
-                    string dest = Path.GetFullPath(Path.Combine(dir, e.FullName));
-                    if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (e.FullName.EndsWith("/")) Directory.CreateDirectory(dest);
-                    else { Directory.CreateDirectory(Path.GetDirectoryName(dest)); e.ExtractToFile(dest, true); }
-                    i++;
-                    int p = i * 100 / total; string n = e.Name;
-                    Ui(() => { bar.Value = p; status.Text = "Копирую: " + n; });
-                }
-            }
+            Unpack(dir, (p, n) => Ui(() => { bar.Value = p; status.Text = "Копирую: " + n; }));
             string exe = Path.Combine(dir, "NeonRush.exe");
             if (mkLink) MakeShortcut(exe, dir);
             Ui(() => {

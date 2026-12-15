@@ -29,16 +29,29 @@ namespace NeonRush
         float _multPulse;
 
         // экраны
-        GameObject _title, _pause, _results;
-        Text _countdown, _titleHint, _titleStats, _titleCar;
+        GameObject _pause, _results;
+        Text _countdown;
         Text _resTitle, _resScore, _resLines, _resValues, _resHint;
         float _resultsTime;
+
+        // режимы, ник, кейсы, музыка
+        Text _track, _bomb, _bombWindow, _wrong, _test, _resCoins, _resNext;
+        GameObject _nickPanel;
+        Text _nickText, _nickHint;
+        readonly List<(RectTransform rt, Vector2 v)> _coins = new List<(RectTransform, Vector2)>();
+        int _coinsMade;
+        string _nick = "";
+        bool _nickOpen;
+        int _lockFrame;
 
         class Popup { public Text text; public RectTransform rt; public float age; public bool big; }
         readonly List<Popup> _popups = new List<Popup>();
 
+        public static HUDController I { get; private set; }
+
         void Awake()
         {
+            I = this;
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             var w = new Texture2D(4, 4);
             var px = new Color32[16];
@@ -52,6 +65,7 @@ namespace NeonRush
             _disc = Sprite.Create(disc, new Rect(0, 0, 128, 128), new Vector2(0.5f, 0.5f));
 
             BuildCanvas();
+            gameObject.AddComponent<MenuUI>();
         }
 
         void Start()
@@ -64,26 +78,18 @@ namespace NeonRush
             if (GameManager.I != null)
             {
                 GameManager.I.OnStateChanged += OnState;
-                GameManager.I.OnCarChanged += UpdateCarName;
             }
             OnState(GameManager.I != null ? GameManager.I.State : GameState.Racing);
         }
 
         void OnDestroy()
         {
+            if (_nickOpen) CloseNick();
             if (ScoreManager.I != null) ScoreManager.I.OnPopup -= AddPopup;
             if (GameManager.I != null)
             {
                 GameManager.I.OnStateChanged -= OnState;
-                GameManager.I.OnCarChanged -= UpdateCarName;
             }
-        }
-
-        void UpdateCarName()
-        {
-            var p = PlayerCarController.I;
-            if (_titleCar == null || p == null) return;
-            _titleCar.text = PlayerCarController.CarCount > 1 ? $"<   {p.CarName}   >" : p.CarName;
         }
 
         // ------------------------------------------------------------------
@@ -133,31 +139,30 @@ namespace NeonRush
             _countdown = Label(root, "Countdown", new Vector2(0.5f, 0.5f), new Vector2(0, 80), new Vector2(800, 240), 170, TextAnchor.MiddleCenter, White, true);
             Glow(_countdown, Pink);
 
-            // ---------- Меню ----------
-            _title = Panel(root, "Title");
-            var title = _title.transform;
-            var shade = Img(title, "Shade", new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(0.02f, 0f, 0.06f, 0.45f));
-            Stretch(shade.rectTransform);
-            var logo = Label(title, "Logo", new Vector2(0.5f, 0.5f), new Vector2(0, 250), new Vector2(1600, 220), 190, TextAnchor.MiddleCenter, new Color(1f, 0.55f, 0.9f), true);
-            logo.text = "NEON RUSH";
-            Glow(logo, new Color(1f, 0f, 0.7f, 0.9f), 6f);
-            var tag = Label(title, "Tagline", new Vector2(0.5f, 0.5f), new Vector2(0, 120), new Vector2(1600, 50), 34, TextAnchor.MiddleCenter, Cyan, true);
-            tag.text = "ЕДЬ БЫСТРО.  ОБГОНЯЙ ВПРИТЫК.  НЕ ВРЕЖЬСЯ.";
-            _titleHint = Label(title, "Hint", new Vector2(0.5f, 0.5f), new Vector2(0, -60), new Vector2(1200, 70), 54, TextAnchor.MiddleCenter, White, true);
-            _titleHint.text = "ENTER — СТАРТ";
-            Glow(_titleHint, Pink);
-            _titleStats = Label(title, "Stats", new Vector2(0.5f, 0.5f), new Vector2(0, -150), new Vector2(1400, 44), 30, TextAnchor.MiddleCenter, Dim, true);
-            _titleCar = Label(title, "Car", new Vector2(0.5f, 0.5f), new Vector2(0, -235), new Vector2(1200, 60), 46, TextAnchor.MiddleCenter, Cyan, true);
-            Glow(_titleCar, new Color(0, 0.6f, 1f, 0.6f));
-            var carHint = Label(title, "CarHint", new Vector2(0.5f, 0.5f), new Vector2(0, -285), new Vector2(1200, 34), 24, TextAnchor.MiddleCenter, Dim, false);
-            carHint.text = "A / D  или  ← / →  — выбрать машину";
-            var credits = Label(title, "Credits", new Vector2(0.5f, 0), new Vector2(0, 128), new Vector2(1800, 34), 18, TextAnchor.MiddleCenter, new Color(1, 1, 1, 0.35f), false);
-            credits.text = ModelLibrary.I != null && !string.IsNullOrEmpty(ModelLibrary.I.credits)
-                ? "3D-модели: Sketchfab, лицензия CC BY 4.0 — VuckyZ, vecarz, Daniel Zhabotinsky, Comrade1280, 99.Miles, KMB3D, YadroGames (полный список — CREDITS.txt)"
-                : "";
-            var controls = Label(title, "Controls", new Vector2(0.5f, 0), new Vector2(0, 60), new Vector2(1800, 80), 26, TextAnchor.MiddleCenter, Dim, false);
-            controls.text = "W / ↑  газ      S / ↓  тормоз      A D / ← →  руль      SHIFT  нитро      C  камера      ESC  пауза      Q  выход\n" +
-                            "Геймпад: триггеры — газ/тормоз, левый стик — руль, A — нитро, Y — камера, Start — пауза";
+            // ---------- Бомба, встречка, трек ----------
+            _bomb = Label(hud, "Bomb", new Vector2(0.5f, 1), new Vector2(0, -92), new Vector2(500, 84), 72, TextAnchor.UpperCenter, White, true);
+            Glow(_bomb, new Color(1f, 0.3f, 0f));
+            _bombWindow = Label(hud, "BombWindow", new Vector2(0.5f, 1), new Vector2(0, -176), new Vector2(700, 34), 26, TextAnchor.UpperCenter, White, true);
+            _wrong = Label(hud, "WrongWay", new Vector2(0.5f, 1), new Vector2(0, -88), new Vector2(700, 40), 30, TextAnchor.UpperCenter, new Color(1f, 0.6f, 0.2f), true);
+            _wrong.text = "ВСТРЕЧКА  ×2";
+            Glow(_wrong, new Color(1f, 0.3f, 0f));
+            _test = Label(hud, "TestDrive", new Vector2(0.5f, 1), new Vector2(0, -88), new Vector2(1200, 40), 32, TextAnchor.UpperCenter, new Color(0.3f, 0.95f, 1f), true);
+            Glow(_test, Cyan);
+            _test.gameObject.SetActive(false);
+            _track = Label(root, "Track", new Vector2(1, 1), new Vector2(-40, -30), new Vector2(900, 36), 26, TextAnchor.UpperRight, White, true);
+            Glow(_track, Cyan);
+
+            // ---------- Ник ----------
+            _nickPanel = Panel(root, "Nick");
+            var ns = Img(_nickPanel.transform, "Shade", new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(0.02f, 0f, 0.06f, 0.88f));
+            Stretch(ns.rectTransform);
+            var nt = Label(_nickPanel.transform, "Title", new Vector2(0.5f, 0.5f), new Vector2(0, 150), new Vector2(1400, 90), 64, TextAnchor.MiddleCenter, White, true);
+            nt.text = "КАК ТЕБЯ ЗОВУТ?";
+            Glow(nt, Pink);
+            _nickText = Label(_nickPanel.transform, "Value", new Vector2(0.5f, 0.5f), new Vector2(0, 20), new Vector2(1400, 110), 84, TextAnchor.MiddleCenter, Cyan, true);
+            _nickHint = Label(_nickPanel.transform, "Hint", new Vector2(0.5f, 0.5f), new Vector2(0, -120), new Vector2(1600, 90), 28, TextAnchor.MiddleCenter, Dim, false);
+            _nickHint.text = "Набери ник и нажми ENTER.      ESC — отмена\nУ каждого ника свои монеты, машины и рекорды на этом компьютере.";
+            _nickPanel.SetActive(false);
 
             // ---------- Пауза ----------
             _pause = Panel(root, "Pause");
@@ -168,7 +173,7 @@ namespace NeonRush
             pt.text = "ПАУЗА";
             Glow(pt, Cyan);
             var ph = Label(pause, "Hint", new Vector2(0.5f, 0.5f), new Vector2(0, -60), new Vector2(1600, 60), 36, TextAnchor.MiddleCenter, Dim, true);
-            ph.text = "ESC — продолжить      R — заново      M — в меню";
+            ph.text = "ESC — продолжить      R — заново      M — закончить      − / + — руль";
 
             // ---------- Результаты ----------
             _results = Panel(root, "Results");
@@ -180,14 +185,17 @@ namespace NeonRush
             _resScore = Label(res, "Score", new Vector2(0.5f, 0.5f), new Vector2(0, 200), new Vector2(1600, 140), 128, TextAnchor.MiddleCenter, Cyan, true);
             Glow(_resScore, new Color(0, 0.5f, 1f, 0.8f));
             // две колонки: названия справа налево, значения слева направо — ровно по центру экрана
-            _resLines = Label(res, "Labels", new Vector2(0.5f, 0.5f), new Vector2(-20, -60), new Vector2(500, 360), 36, TextAnchor.MiddleRight, Dim, false);
+            _resLines = Label(res, "Labels", new Vector2(0.5f, 0.5f), new Vector2(-20, -10), new Vector2(500, 300), 34, TextAnchor.MiddleRight, Dim, false);
             _resLines.rectTransform.pivot = new Vector2(1f, 0.5f);
             _resLines.lineSpacing = 1.15f;
-            _resLines.text = "Дистанция\nМакс. скорость\nNear miss\nЛучшее комбо\nРекорд\nКредиты";
-            _resValues = Label(res, "Values", new Vector2(0.5f, 0.5f), new Vector2(20, -60), new Vector2(500, 360), 36, TextAnchor.MiddleLeft, White, true);
+            _resLines.text = "Дистанция\nМакс. скорость\nОбгоны впритык\nЛучшее комбо\nРекорд";
+            _resValues = Label(res, "Values", new Vector2(0.5f, 0.5f), new Vector2(20, -10), new Vector2(500, 300), 34, TextAnchor.MiddleLeft, White, true);
             _resValues.rectTransform.pivot = new Vector2(0f, 0.5f);
             _resValues.lineSpacing = 1.15f;
-            _resHint = Label(res, "Hint", new Vector2(0.5f, 0.5f), new Vector2(0, -330), new Vector2(1600, 60), 38, TextAnchor.MiddleCenter, Pink, true);
+            _resCoins = Label(res, "Coins", new Vector2(0.5f, 0.5f), new Vector2(0, -196), new Vector2(1600, 80), 60, TextAnchor.MiddleCenter, new Color(1f, 0.82f, 0.32f), true);
+            Glow(_resCoins, new Color(1f, 0.5f, 0f));
+            _resNext = Label(res, "Next", new Vector2(0.5f, 0.5f), new Vector2(0, -282), new Vector2(1600, 90), 26, TextAnchor.MiddleCenter, White, false);
+            _resHint = Label(res, "Hint", new Vector2(0.5f, 0.5f), new Vector2(0, -400), new Vector2(1600, 60), 38, TextAnchor.MiddleCenter, Pink, true);
             _resHint.text = "ENTER — ЕЩЁ РАЗ        ESC — В МЕНЮ";
         }
 
@@ -197,16 +205,13 @@ namespace NeonRush
         void OnState(GameState s)
         {
             _hud.SetActive(s == GameState.Countdown || s == GameState.Racing || s == GameState.Paused || s == GameState.Crashed);
-            _title.SetActive(s == GameState.Title);
             _pause.SetActive(s == GameState.Paused);
             _results.SetActive(s == GameState.Results);
             _countdown.gameObject.SetActive(s == GameState.Countdown || s == GameState.Racing);
             if (s == GameState.Results) _resultsTime = Time.unscaledTime;
             if (s == GameState.Title)
             {
-                var d = SaveSystem.Data;
-                UpdateCarName();
-                _titleStats.text = $"РЕКОРД  {ScoreManager.Fmt(d.bestScore)}        КРЕДИТЫ  {ScoreManager.Fmt(d.credits)}        ЗАЕЗДОВ  {d.runs}";
+                if (!SaveSystem.HasNick && GameInput.Auto == null) OpenNick();
             }
         }
 
@@ -217,11 +222,13 @@ namespace NeonRush
             var sc = ScoreManager.I;
             if (gm == null || p == null || sc == null) return;
             float dt = Time.unscaledDeltaTime;
+            UpdateTrack();
+            if (!_nickOpen && GameInput.UiLock && Time.frameCount > _lockFrame) GameInput.UiLock = false;
 
             switch (gm.State)
             {
                 case GameState.Title:
-                    _titleHint.color = new Color(1, 1, 1, 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 2.5f)));
+                    if (_nickOpen) UpdateNick();
                     return;
                 case GameState.Results:
                     UpdateResults(gm, p, sc);
@@ -249,7 +256,7 @@ namespace NeonRush
             _shownScore = Mathf.Lerp(_shownScore, (float)sc.Score, 1f - Mathf.Exp(-12f * dt));
             if (Mathf.Abs(_shownScore - (float)sc.Score) < 1f) _shownScore = (float)sc.Score;
             _score.text = ScoreManager.Fmt(_shownScore);
-            long best = System.Math.Max(SaveSystem.Data.bestScore, (long)sc.Score);
+            long best = System.Math.Max(SaveSystem.Data.bestByMode[(int)Modes.Current], (long)sc.Score);
             _best.text = "BEST  " + ScoreManager.Fmt(best);
             _clean.gameObject.SetActive(p.CleanDrive);
 
@@ -259,7 +266,27 @@ namespace NeonRush
             _multPulse = Mathf.MoveTowards(_multPulse, 0f, dt * 3f);
             _multRT.localScale = Vector3.one * (1f + _multPulse * 0.45f);
 
+            // режимы
+            bool bomb = Modes.Current == GameMode.Bomb && BombTimer.I != null;
+            _bomb.gameObject.SetActive(bomb);
+            _bombWindow.gameObject.SetActive(bomb);
+            _test.gameObject.SetActive(Modes.TestDrive);
+            if (Modes.TestDrive) _test.text = $"ПРОБНЫЙ ЗАЕЗД:  {Garage.Current.name}   {Mathf.CeilToInt(Mathf.Max(0f, GameManager.TestDriveSeconds - gm.RaceTime))} с      ESC, M — в гараж";
+            _wrong.gameObject.SetActive(ScoreManager.OnWrongSide && gm.State == GameState.Racing);
+            _popupRoot.anchoredPosition = new Vector2(0, bomb ? -222f : Modes.OncomingRoad ? -136f : -100f);
+            if (bomb)
+            {
+                float left = BombTimer.I.TimeLeft;
+                bool hot = left < 10f && Mathf.Repeat(Time.unscaledTime * (left < 5f ? 5f : 2.5f), 1f) < 0.5f;
+                _bomb.text = left.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+                _bomb.color = hot ? new Color(1f, 0.2f, 0.15f) : left < 10f ? new Color(1f, 0.7f, 0.3f) : White;
+                float w = BombTimer.I.WindowLeft;
+                _bombWindow.text = gm.RaceTime < BombTimer.I.grace ? "РАЗГОНЯЙСЯ!" : $"ОБГОНИ ЗА  {Mathf.Max(0f, w).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}";
+                _bombWindow.color = w < 2f ? new Color(1f, 0.35f, 0.3f) : White;
+            }
+
             // спидометр
+            _speedo.gameObject.SetActive(CameraFollow.I == null || !CameraFollow.I.Inside); // в салоне свои приборы
             _speedo.Tick(p, dt);
 
             // район
@@ -274,12 +301,85 @@ namespace NeonRush
             UpdatePopups(dt);
         }
 
+        // ------------------------------------------------------------------
+        // Музыка, ник, кейс
+        // ------------------------------------------------------------------
+        void UpdateTrack()
+        {
+            var mp = MusicPlayer.I;
+            if (mp == null) return;
+            float age = Time.unscaledTime - mp.ShownAt;
+            bool menu = GameManager.I.State == GameState.Title || GameManager.I.State == GameState.Paused;
+            float a = menu ? 0.8f : Mathf.Clamp01((4.5f - age) / 0.6f);
+            _track.text = string.IsNullOrEmpty(mp.Now) ? (menu ? "музыка: положи mp3 в папку Music" : "") : "♪  " + mp.Now;
+            _track.color = new Color(1, 1, 1, a);
+            // в меню справа сверху монеты — название трека ниже
+            bool title = GameManager.I.State == GameState.Title, main = title && MenuUI.I != null && MenuUI.I.Current == MenuUI.Screen.Main;
+            _track.rectTransform.anchoredPosition = !title ? new Vector2(-40, -30) : main ? new Vector2(-30, -92) : new Vector2(-30, -1052);
+            _track.fontSize = !title ? 26 : main ? 19 : 15;
+        }
+
+        public void OpenNick()
+        {
+            _nickOpen = true;
+            _nick = "";
+            GameInput.UiLock = true;
+            _nickPanel.SetActive(true);
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Keyboard.current != null) UnityEngine.InputSystem.Keyboard.current.onTextInput += NickChar;
+#endif
+        }
+
+        void NickChar(char c)
+        {
+            if (char.IsControl(c) || _nick.Length >= 16) return;
+            if (char.IsLetterOrDigit(c) || c == ' ' || c == '_' || c == '-' || c == '.') _nick += c;
+        }
+
+        void CloseNick()
+        {
+            _nickOpen = false;
+            _nickPanel.SetActive(false);
+            _lockFrame = Time.frameCount; // тот же Enter не должен сразу начать заезд
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Keyboard.current != null) UnityEngine.InputSystem.Keyboard.current.onTextInput -= NickChar;
+#endif
+        }
+
+        void UpdateNick()
+        {
+            _nickText.text = _nick + (Mathf.Repeat(Time.unscaledTime, 1f) < 0.5f ? "|" : " ");
+#if ENABLE_INPUT_SYSTEM
+            var k = UnityEngine.InputSystem.Keyboard.current;
+            if (k == null) { CloseNick(); return; }
+            if (k.backspaceKey.wasPressedThisFrame && _nick.Length > 0) _nick = _nick.Substring(0, _nick.Length - 1);
+            bool ok = k.enterKey.wasPressedThisFrame || k.numpadEnterKey.wasPressedThisFrame;
+            bool cancel = k.escapeKey.wasPressedThisFrame;
+#else
+            bool ok = true, cancel = false;
+#endif
+            if (ok && _nick.Trim().Length > 0) Login(_nick);
+            else if (cancel) CloseNick();
+        }
+
+        public void Login(string nick)
+        {
+            int map = SaveSystem.Data.map;
+            SaveSystem.Login(nick);
+            CloseNick();
+            SaveSystem.Data.map = map; // карта уже построена — оставляем её
+            SaveSystem.Save();
+            PlayerCarController.I.Rebuild();
+            RoadGenerator.I.ApplyMode();
+            MenuUI.I?.Refresh();
+        }
+
         void UpdateResults(GameManager gm, PlayerCarController p, ScoreManager sc)
         {
             float t = Time.unscaledTime - _resultsTime;
             float k = Mathf.Clamp01(t / 1.4f);
             k = 1f - (1f - k) * (1f - k);
-            _resTitle.text = gm.NewRecord ? "НОВЫЙ РЕКОРД!" : "ЗАЕЗД ОКОНЧЕН";
+            _resTitle.text = gm.NewRecord ? "НОВЫЙ РЕКОРД!" : BombTimer.I != null && BombTimer.I.Exploded ? "БУМ! ВРЕМЯ ВЫШЛО" : "ЗАЕЗД ОКОНЧЕН";
             _resTitle.color = gm.NewRecord
                 ? Color.Lerp(Pink, Color.white, Mathf.PingPong(Time.unscaledTime * 3f, 1f))
                 : Color.white;
@@ -291,9 +391,43 @@ namespace NeonRush
                 $"{Mathf.RoundToInt(p.MaxReachedKmh)} км/ч\n" +
                 $"{sc.NearMisses}\n" +
                 $"×{sc.BestCombo}\n" +
-                $"{ScoreManager.Fmt(d.bestScore)}\n" +
-                $"+{ScoreManager.Fmt(gm.CreditsEarned)}   (всего {ScoreManager.Fmt(d.credits)})";
+                $"{ScoreManager.Fmt(d.bestByMode[(int)Modes.Current])}";
+            float c = Mathf.Clamp01((t - 0.5f) / 1.3f);
+            _resCoins.text = "+" + ScoreManager.Fmt(System.Math.Round(gm.CreditsEarned * (1.0 - System.Math.Pow(1.0 - c, 2)))) + " монет";
+            string parts = $"очки {ScoreManager.Fmt(gm.CoinScore)}   ·   дистанция {ScoreManager.Fmt(gm.CoinDistance)}   ·   обгоны впритык {ScoreManager.Fmt(gm.CoinNear)}" + (gm.CoinQuests > 0 ? $"   ·   <color=#66FF99>задания дня {ScoreManager.Fmt(gm.CoinQuests)}</color>" : "");
+            var crates = Garage.Crates;
+            string next = null;
+            for (int i = crates.Length - 1; i >= 0 && next == null; i--)
+                if (d.credits >= crates[i].price) next = $"У тебя {ScoreManager.Fmt(d.credits)} — хватает на кейс «{crates[i].name}»!" + (i + 1 < crates.Length ? $"  До «{crates[i + 1].name}» ещё {ScoreManager.Fmt(crates[i + 1].price - d.credits)}" : "");
+            _resNext.text = parts + "\n" + (next ?? $"У тебя {ScoreManager.Fmt(d.credits)}. До кейса «{crates[0].name}» не хватает {ScoreManager.Fmt(crates[0].price - d.credits)}");
+            PourCoins(t, gm.CreditsEarned);
             _resHint.color = new Color(_resHint.color.r, _resHint.color.g, _resHint.color.b, t > 1f ? 0.6f + 0.4f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 2.5f)) : 0f);
+        }
+
+        /// <summary>Монеты сыплются сверху, пока счётчик растёт.</summary>
+        void PourCoins(float t, long earned)
+        {
+            int want = (int)Mathf.Clamp(earned / 40f, 0f, 70f);
+            if (t > 0.5f && _coinsMade < want && _coinsMade < (t - 0.5f) / 1.3f * want)
+            {
+                var im = Img(_results.transform, "Coin", new Vector2(0.5f, 0.5f), new Vector2(Random.Range(-420f, 420f), 600f), Vector2.one * Random.Range(22f, 34f), new Color(1f, Random.Range(0.72f, 0.86f), 0.28f));
+                im.sprite = _disc;
+                im.transform.SetSiblingIndex(1);
+                _coins.Add((im.rectTransform, new Vector2(Random.Range(-60f, 60f), Random.Range(-300f, 0f))));
+                _coinsMade++;
+                if (_coinsMade % 4 == 0) SoundFx.I?.Tick();
+            }
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            for (int i = 0; i < _coins.Count; i++)
+            {
+                var (rt, v) = _coins[i];
+                if (rt == null) continue;
+                v.y -= 1900f * dt;
+                rt.anchoredPosition += v * dt;
+                rt.localScale = new Vector3(Mathf.Abs(Mathf.Cos(Time.unscaledTime * 9f + i)), 1f, 1f);
+                _coins[i] = (rt, v);
+                if (rt.anchoredPosition.y < -700f) Destroy(rt.gameObject);
+            }
         }
 
         // ------------------------------------------------------------------

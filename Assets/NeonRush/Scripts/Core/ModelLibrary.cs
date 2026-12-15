@@ -37,6 +37,9 @@ namespace NeonRush
         /// <summary>Материал-заглушка «краска кузова»: у машин трафика меняется на случайный цвет.</summary>
         public Material paintSlot;
 
+        /// <summary>Материалы крашеного кузова спортивных машин: на них ложится гоночная раскраска.</summary>
+        public List<Material> bodyPaint = new List<Material>();
+
         [TextArea(3, 20)] public string credits;
 
         static ModelLibrary _instance;

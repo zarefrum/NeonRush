@@ -41,6 +41,7 @@ namespace NeonRush.EditorTools
         /// <summary>-executeMethod NeonRush.EditorTools.NeonRushSetup.BatchBuild</summary>
         public static void BatchBuild()
         {
+            PlayerSettings.enableFrameTimingStats = true; // замер рывков
             BuildScene();
             if (BuildExe() == null) EditorApplication.Exit(1);
         }
@@ -57,7 +58,11 @@ namespace NeonRush.EditorTools
             var mats = CreateMaterials();
             var models = ModelSetup.Build(mats);
             var profile = CreateVolumeProfile();
-            var sky = CreateSky(out var skyCube);
+            var sky = CreateSky("night_sky", "NightSky", SkyColor, out var skyCube);
+            mats.skyDay = CreateSky("day_sky", "DaySky", DaySkyColor, out var dayCube);
+            mats.cubeDay = dayCube;
+            EditorUtility.SetDirty(mats);
+            AssetDatabase.SaveAssets();
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -165,6 +170,9 @@ namespace NeonRush.EditorTools
             var mats = ScriptableObject.CreateInstance<NeonMaterials>();
             mats.Populate(SaveTexture);
             LoadSigns(mats);
+            LoadBillboards(mats);
+            LoadSakura(mats);
+            LoadCockpit(mats);
 
             // каждый материал — отдельный файл .mat
             foreach (var f in typeof(NeonMaterials).GetFields(BindingFlags.Public | BindingFlags.Instance))
@@ -217,6 +225,204 @@ namespace NeonRush.EditorTools
             }
             mats.signsV = v.ToArray();
             mats.signsH = h.ToArray();
+        }
+
+        /// <summary>Рекламные щиты: картинки рисует Blender/make_billboards.py из фото команды.</summary>
+        static void LoadBillboards(NeonMaterials mats)
+        {
+            const string dir = "Assets/NeonRush/Art/Billboards";
+            var list = new System.Collections.Generic.List<Material>();
+            if (AssetDatabase.IsValidFolder(dir))
+                foreach (var f in Directory.GetFiles(dir, "*.png"))
+                {
+                    var tex = Art(f.Replace('\\', '/'), false, TextureWrapMode.Clamp);
+                    if (tex == null) continue;
+                    var m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "Billboard_" + Path.GetFileNameWithoutExtension(f) };
+                    m.SetTexture("_BaseMap", tex);
+                    m.SetColor("_BaseColor", new Color(0.8f, 0.8f, 0.8f, 1f)); // без свечения: лица не должны засвечиваться
+                    list.Add(m);
+                }
+            mats.billboards = list.ToArray();
+        }
+
+        static Texture2D Art(string path, bool normal, TextureWrapMode wrap)
+        {
+            var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (imp == null) return null;
+            var type = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (imp.textureType != type || imp.wrapMode != wrap || imp.anisoLevel != 8 || !imp.mipMapsPreserveCoverage)
+            {
+                imp.textureType = type;
+                imp.wrapMode = wrap;
+                imp.anisoLevel = 8;
+                imp.mipmapEnabled = true;
+                imp.mipMapsPreserveCoverage = true; // листва не исчезает вдали
+                imp.alphaTestReferenceValue = 0.4f;
+                imp.alphaIsTransparency = !normal;
+                imp.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        /// <summary>Материалы карты «Острова сакуры» (картинки — Blender/make_sakura_art.py).</summary>
+        static void LoadSakura(NeonMaterials mats)
+        {
+            const string dir = "Assets/NeonRush/Art/Sakura/";
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+
+            Material Lit(string name, string tex, Color c, float smooth, float metal = 0f, float tile = 1f)
+            {
+                var m = new Material(lit) { name = name, enableInstancing = true };
+                if (tex != null) m.SetTexture("_BaseMap", Art(dir + tex + ".png", false, TextureWrapMode.Repeat));
+                m.SetColor("_BaseColor", c);
+                m.SetFloat("_Smoothness", smooth);
+                m.SetFloat("_Metallic", metal);
+                m.SetTextureScale("_BaseMap", new Vector2(tile, tile));
+                return m;
+            }
+            Material Cutout(Material m)
+            {
+                m.SetFloat("_AlphaClip", 1f);
+                m.SetFloat("_Cutoff", 0.4f);
+                m.SetFloat("_Cull", 0f);
+                m.SetFloat("_SpecularHighlights", 0f);
+                m.EnableKeyword("_ALPHATEST_ON");
+                m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                m.SetOverrideTag("RenderType", "TransparentCutout");
+                m.renderQueue = (int)RenderQueue.AlphaTest;
+                return m;
+            }
+            void Glow(Material m, Color c)
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", c);
+                m.SetTexture("_EmissionMap", m.GetTexture("_BaseMap"));
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+
+            mats.grass = Lit("SakuraGrass", "grass", Color.white, 0.08f);
+            mats.sand = Lit("SakuraSand", "sand", Color.white, 0.1f, 0f, 3f);
+            mats.roofTile = Lit("SakuraRoof", "roof", Color.white, 0.45f);
+            mats.houseWall = Lit("SakuraHouse", "house", Color.white, 0.15f);
+            mats.paving = Lit("SakuraPaving", "paving", Color.white, 0.2f);
+            mats.karst = Lit("SakuraKarst", "karst", Color.white, 0.05f);
+            mats.stone = Lit("SakuraStone", "paving", new Color(0.72f, 0.72f, 0.72f), 0.15f, 0f, 0.5f);
+            mats.redWood = Lit("SakuraRed", null, new Color(0.78f, 0.09f, 0.05f), 0.5f);
+            mats.gold = Lit("SakuraGold", null, new Color(1f, 0.72f, 0.25f), 0.75f, 0.85f);
+            mats.sakuraTrunk = Lit("SakuraTrunk", null, new Color(0.33f, 0.22f, 0.18f), 0.1f);
+            mats.paperLantern = Lit("SakuraLantern", null, new Color(0.9f, 0.09f, 0.06f), 0.3f);
+            Glow(mats.paperLantern, new Color(0.45f, 0.05f, 0.02f));
+            // просвечивающие на солнце цветы и листья: немного собственного света
+            mats.blossom = Cutout(Lit("SakuraBlossom", "blossom", Color.white, 0f));
+            Glow(mats.blossom, new Color(0.3f, 0.24f, 0.27f));
+            mats.leaves = Cutout(Lit("SakuraLeaves", "leaves", Color.white, 0f));
+            Glow(mats.leaves, new Color(0.1f, 0.12f, 0.06f));
+            mats.petalGround = Cutout(Lit("SakuraPetalsGround", "petals_ground", Color.white, 0f));
+            mats.petal = Cutout(new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "SakuraPetal" });
+            mats.petal.SetTexture("_BaseMap", Art(dir + "petal.png", false, TextureWrapMode.Clamp));
+            mats.petal.SetColor("_BaseColor", new Color(0.95f, 0.85f, 0.9f, 1f));
+
+            mats.waterDay = Lit("SakuraWater", "water", Color.white, 0.9f);
+            mats.waterDay.EnableKeyword("_NORMALMAP");
+            mats.waterDay.SetTexture("_BumpMap", Art(dir + "water_normal.png", true, TextureWrapMode.Repeat));
+            mats.waterDay.SetFloat("_BumpScale", 0.22f);
+
+            // днём асфальт светлее и без «мокрого» блеска
+            mats.asphaltDay = new Material(mats.asphalt) { name = "AsphaltDay" };
+            mats.asphaltDay.SetColor("_BaseColor", new Color(2.2f, 2.02f, 1.72f, 1f));
+            mats.asphaltDay.SetFloat("_Smoothness", 0.25f);
+            mats.concreteDay = Lit("ConcreteDay", "paving", new Color(1f, 0.98f, 0.94f), 0.15f);
+            Glow(mats.concreteDay, new Color(0.14f, 0.13f, 0.12f)); // теневая сторона отбойника не чёрная
+            mats.wheelLeather = Lit("WheelLeather", null, new Color(0.15f, 0.15f, 0.165f), 0.42f);
+            mats.wheelGrip = Lit("WheelGrip", "grip", new Color(0.8f, 0.8f, 0.85f), 0.25f);
+            mats.interior = Lit("Interior", null, new Color(0.085f, 0.085f, 0.095f), 0.35f);
+        }
+
+        /// <summary>Материалы салона и приборов (картинки — Blender/make_cockpit_art.py).</summary>
+        static void LoadCockpit(NeonMaterials mats)
+        {
+            const string dir = "Assets/NeonRush/Art/Cockpit/";
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            var unlit = Shader.Find("Universal Render Pipeline/Unlit");
+
+            Texture2D Tex(string name, TextureWrapMode wrap, bool normal = false)
+            {
+                string path = dir + name + ".png";
+                var imp = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (imp == null) { Debug.LogError("Neon Rush: нет картинки " + path); return null; }
+                var type = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+                var comp = wrap == TextureWrapMode.Clamp ? TextureImporterCompression.CompressedHQ : TextureImporterCompression.Compressed;
+                if (imp.textureType != type || imp.wrapMode != wrap || imp.anisoLevel != 9 || imp.textureCompression != comp)
+                {
+                    imp.textureType = type;
+                    imp.wrapMode = wrap;
+                    imp.anisoLevel = 9;
+                    imp.mipmapEnabled = true;
+                    imp.filterMode = FilterMode.Trilinear;
+                    imp.mipMapBias = wrap == TextureWrapMode.Clamp ? -0.6f : 0f; // цифры на приборах остаются резкими
+                    imp.alphaIsTransparency = !normal;
+                    imp.textureCompression = comp;
+                    imp.SaveAndReimport();
+                }
+                return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            }
+            Material Lit(string name, string tex, float smooth, float metal, string normal = null, float bump = 1f)
+            {
+                var m = new Material(lit) { name = name, enableInstancing = true };
+                if (tex != null) m.SetTexture("_BaseMap", Tex(tex, TextureWrapMode.Repeat));
+                m.SetColor("_BaseColor", Color.white);
+                m.SetFloat("_Smoothness", smooth);
+                m.SetFloat("_Metallic", metal);
+                if (normal != null)
+                {
+                    m.EnableKeyword("_NORMALMAP");
+                    m.SetTexture("_BumpMap", Tex(normal, TextureWrapMode.Repeat, true));
+                    m.SetFloat("_BumpScale", bump);
+                }
+                return m;
+            }
+            Material Flat(string name, Texture2D tex, bool alpha, int order = 0)
+            {
+                var m = new Material(unlit) { name = name, enableInstancing = true };
+                if (tex != null) m.SetTexture("_BaseMap", tex);
+                m.SetColor("_BaseColor", Color.white);
+                if (!alpha) return m;
+                m.SetFloat("_Surface", 1f);
+                m.SetFloat("_Blend", 0f);
+                m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                m.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+                m.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+                m.SetFloat("_ZWrite", 0f);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                m.SetOverrideTag("RenderType", "Transparent");
+                m.renderQueue = (int)RenderQueue.Transparent + order;
+                return m;
+            }
+            Texture2D Pic(string name) => Tex(name, TextureWrapMode.Clamp);
+
+            mats.dashLeather = Lit("DashLeather", "leather", 0.34f, 0f, "leather_n", 0.55f);
+            mats.dashSuede = Lit("DashSuede", "suede", 0.06f, 0f);
+            mats.carbon = Lit("Carbon", "carbon", 0.78f, 0.1f);
+            mats.stitch = Lit("Stitch", "stitch", 0.2f, 0f);
+            mats.gaugeRing = Lit("GaugeRing", null, 0.78f, 0.85f);
+            mats.gaugeRing.SetColor("_BaseColor", new Color(0.62f, 0.64f, 0.68f));
+            mats.gaugeSolid = Flat("GaugeSolid", null, false);
+            mats.gaugeTach = Flat("GaugeTach", Pic("dial_tach"), false);
+            mats.gaugeSpeed = Flat("GaugeSpeed", Pic("dial_speed"), false);
+            mats.gaugeScreen = Flat("GaugeScreen", Pic("race_screen"), false);
+            mats.needleShadow = Flat("NeedleShadow", Pic("needle_shadow"), true, 1);
+            mats.gaugeDigits = Flat("GaugeDigits", Pic("digits"), true, 2);
+            mats.gaugeIcons = Flat("GaugeIcons", Pic("icons"), true, 2);
+            mats.gaugeGlass = Flat("GaugeGlass", Pic("glass"), true, 5);
+            mats.gaugeGlassScreen = Flat("GaugeGlassScreen", Pic("glass_screen"), true, 5);
+            mats.gaugeCharmPink = Flat("CharmPink", null, false);
+            mats.gaugeCharmPink.SetColor("_BaseColor", new Color(1.5f, 0.2f, 0.9f));
+            mats.gaugeCharmCyan = Flat("CharmCyan", null, false);
+            mats.gaugeCharmCyan.SetColor("_BaseColor", new Color(0.15f, 1.1f, 1.4f));
+            mats.mirror = Flat("MirrorGlass", null, false);
+            mats.hudFace = Pic("hud_face");
+            mats.hudRing = Pic("hud_ring");
         }
 
         static void SaveMaterial(Material m)
@@ -356,7 +562,53 @@ namespace NeonRush.EditorTools
             return c;
         }
 
-        static Material CreateSky(out Cubemap cube)
+        static readonly Vector3 SunDir = -(Quaternion.Euler(46f, 35f, 0f) * Vector3.forward);
+
+        /// <summary>Летний день: голубое небо, кучевые облака, солнце и гора со снежной шапкой вдали.</summary>
+        static Color DaySkyColor(Vector3 d, bool details)
+        {
+            float h = d.y;
+            var horizon = new Color(0.78f, 0.89f, 0.96f);
+            var blue = new Color(0.36f, 0.62f, 0.93f);
+            var deep = new Color(0.15f, 0.38f, 0.78f);
+            if (h < 0f) return Color.Lerp(horizon, new Color(0.5f, 0.62f, 0.6f), Mathf.Clamp01(-h * 5f));
+            var c = h < 0.3f ? Color.Lerp(horizon, blue, Mathf.Pow(h / 0.3f, 0.7f)) : Color.Lerp(blue, deep, (h - 0.3f) / 0.7f);
+            float ang = Mathf.Acos(Mathf.Clamp(Vector3.Dot(d, SunDir), -1f, 1f)) * Mathf.Rad2Deg;
+            c += new Color(1f, 0.85f, 0.6f) * (Mathf.Exp(-ang / 9f) * 0.45f);
+            if (ang < 2.2f) c = Color.Lerp(c, Color.white, Mathf.Clamp01((2.2f - ang) / 0.6f));
+            if (!details) return c;
+
+            // кучевые облака: проекция на плоскость высоко над землёй
+            float lon = Mathf.Atan2(d.x, d.z);
+            float N(float s, float ox, float oy)
+            {
+                // по кругу, чтобы сзади не было шва
+                return Mathf.PerlinNoise(Mathf.Cos(lon) * s + ox, Mathf.Sin(lon) * s + h * s * 2.6f + oy);
+            }
+            float n = N(2.4f, 20f, 30f) * 0.55f + N(6f, 50f, 10f) * 0.27f + N(14f, 80f, 90f) * 0.13f + N(34f, 12f, 60f) * 0.05f;
+            float below = N(2.4f, 20f, 30.16f) * 0.55f + N(6f, 50f, 10.16f) * 0.27f + N(14f, 80f, 90.16f) * 0.13f;
+            float cover = Mathf.Clamp01((n - 0.52f) * 9f) * Mathf.Clamp01(h * 9f) * Mathf.Clamp01(1.5f - h * 1.7f);
+            float lit = Mathf.Clamp01(0.75f + (n - below) * 5f);
+            var cloud = Color.Lerp(new Color(0.76f, 0.83f, 0.92f), new Color(1f, 0.99f, 0.97f), lit);
+            c = Color.Lerp(c, cloud, cover * 0.95f);
+
+            // большая гора вдали (справа по курсу)
+            float x = Mathf.Abs(Mathf.DeltaAngle(lon * Mathf.Rad2Deg, 17f));
+            float ridge = (Mathf.PerlinNoise(lon * 60f + 40f, 3f) - 0.5f) * 0.012f;
+            float top = 0.205f * Mathf.Exp(-x / 9.5f) - 0.012f + ridge * Mathf.Clamp01(x / 2f);
+            if (x < 1.3f) top = Mathf.Min(top, 0.176f);
+            if (h < top)
+            {
+                float snowLine = 0.118f + (Mathf.PerlinNoise(lon * 90f + 7f, 1f) - 0.5f) * 0.05f;
+                var rock = Color.Lerp(new Color(0.46f, 0.58f, 0.76f), horizon, Mathf.Clamp01(1f - h / 0.1f) * 0.75f);
+                float shade = Mathf.DeltaAngle(lon * Mathf.Rad2Deg, 17f) > 0f ? 0.93f : 1.05f;
+                var body = h > snowLine ? new Color(0.95f, 0.97f, 1f) : rock;
+                c = Color.Lerp(body * shade, c, Mathf.Clamp01(1f - (top - h) / 0.0025f) * 0.8f);
+            }
+            return c;
+        }
+
+        static Material CreateSky(string texName, string matName, System.Func<Vector3, bool, Color> sky, out Cubemap cube)
         {
             const int W = 2048, H = 1024;
             var tex = new Texture2D(W, H, TextureFormat.RGBA32, false);
@@ -369,14 +621,14 @@ namespace NeonRush.EditorTools
                     // как в Skybox/Panoramic: середина картинки — направление +Z
                     float lon = (0.5f - (x + 0.5f) / W) * 2f * Mathf.PI;
                     var d = new Vector3(Mathf.Cos(lat) * Mathf.Sin(lon), Mathf.Sin(lat), Mathf.Cos(lat) * Mathf.Cos(lon));
-                    var c = SkyColor(d, true);
+                    var c = sky(d, true);
                     c.a = 1f;
                     px[y * W + x] = c;
                 }
             }
             tex.SetPixels(px);
             tex.Apply();
-            string texPath = Gen + "/Textures/night_sky.png";
+            string texPath = Gen + "/Textures/" + texName + ".png";
             File.WriteAllBytes(texPath, tex.EncodeToPNG());
             Object.DestroyImmediate(tex);
             AssetDatabase.ImportAsset(texPath, ImportAssetOptions.ForceSynchronousImport);
@@ -389,7 +641,7 @@ namespace NeonRush.EditorTools
             imp.SaveAndReimport();
             var skyTex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
 
-            string matPath = Gen + "/Materials/NightSky.mat";
+            string matPath = Gen + "/Materials/" + matName + ".mat";
             AssetDatabase.DeleteAsset(matPath);
             var mat = new Material(Shader.Find("Skybox/Panoramic"));
             mat.SetTexture("_MainTex", skyTex);
@@ -427,7 +679,7 @@ namespace NeonRush.EditorTools
                 cube.SetPixels(fp, f);
             }
             cube.Apply();
-            string cubePath = Gen + "/Textures/night_sky_cube.asset";
+            string cubePath = Gen + "/Textures/" + texName + "_cube.asset";
             AssetDatabase.DeleteAsset(cubePath);
             AssetDatabase.CreateAsset(cube, cubePath);
             cube = AssetDatabase.LoadAssetAtPath<Cubemap>(cubePath);

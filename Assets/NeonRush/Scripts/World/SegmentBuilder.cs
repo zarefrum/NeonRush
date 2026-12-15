@@ -20,7 +20,7 @@ namespace NeonRush
     /// Собирает кусок трассы длиной 100 м из коробок: дорога, отбойники, здания, неон, фонари.
     /// Позже коробки можно заменить готовыми 3D-моделями — логика игры от этого не изменится.
     /// </summary>
-    public static class SegmentBuilder
+    public static partial class SegmentBuilder
     {
         const float L = RoadConfig.SegmentLength;
 
@@ -36,10 +36,19 @@ namespace NeonRush
                 mats.lampWhite, mats.lampWarm, mats.skyline,
                 mats.reflector, mats.lightPool, mats.lightPoolWarm, mats.aviation, mats.shopWindow,
             };
+            if (mats.billboards != null) neon.UnionWith(mats.billboards);
+            if (mats.petalGround != null) neon.Add(mats.petalGround);
             if (mats.signsV != null) neon.UnionWith(mats.signsV);
             if (mats.signsH != null) neon.UnionWith(mats.signsH);
 
             Road(b, mats);
+            Median(root.transform, mats);
+            if (Modes.Day)
+            {
+                BuildSakura(spec, rnd, root.transform, b, mats);
+                b.Build(root.transform, neon);
+                return root;
+            }
 
             switch (spec.type)
             {
@@ -49,7 +58,8 @@ namespace NeonRush
                     CitySide(root.transform, b, mats, rnd, -1);
                     CitySide(root.transform, b, mats, rnd, +1);
                     StreetLights(root.transform, b, mats, rnd, LampKind.Warm);
-                    if (rnd.NextDouble() < 0.3) Gantry(b, mats, Range(rnd, 20f, 80f));
+                    if (rnd.NextDouble() < 0.5) OverheadBillboard(b, mats, rnd, Range(rnd, 30f, 70f));
+                    else if (rnd.NextDouble() < 0.4) Gantry(b, mats, Range(rnd, 20f, 80f));
                     Barriers(root.transform, rnd);
                     Skyline(root.transform, b, mats, rnd, 160f, 2);
                     break;
@@ -68,6 +78,7 @@ namespace NeonRush
                     SkylineSide(root.transform, b, mats, rnd, +1, 380f, 4);
                     SkylineSide(root.transform, b, mats, rnd, -1, 170f, 2);
                     if (spec.landmark) FerrisWheel(root.transform, mats);
+                    else if (rnd.NextDouble() < 0.6) Billboard(b, mats, rnd, 25f, 8.5f, Range(rnd, 30f, 80f), 13f, -2f);
                     break;
 
                 case ZoneType.Bridge:
@@ -92,6 +103,7 @@ namespace NeonRush
                 case ZoneType.Skyway:
                     Skyway(b, mats, rnd);
                     StreetLights(root.transform, b, mats, rnd, LampKind.Sodium);
+                    if (rnd.NextDouble() < 0.5) Billboard(b, mats, rnd, 25f, 9f, Range(rnd, 30f, 80f), 13f, -26f);
                     Skyline(root.transform, b, mats, rnd, 260f, 3);
                     break;
             }
@@ -105,15 +117,7 @@ namespace NeonRush
         static void Road(MeshBatcher b, NeonMaterials m)
         {
             float hw = RoadConfig.RoadHalfWidth;
-            b.AddMesh(Geo.Strip(-hw, hw, L, 1f, 18f), Vector3.zero, m.asphalt);
-            // центральный бетонный отбойник + металлическая планка, катафоты через 8 м (без LED-полос)
-            b.Box(new Vector3(0, 0.45f, L / 2), new Vector3(0.6f, 0.9f, L), m.concrete);
-            b.Box(new Vector3(0, 0.94f, L / 2), new Vector3(0.22f, 0.08f, L), m.steel);
-            for (float z = 2f; z < L; z += 8f)
-            {
-                b.Box(new Vector3(-0.31f, 0.62f, z), new Vector3(0.03f, 0.07f, 0.12f), m.reflector);
-                b.Box(new Vector3(0.31f, 0.62f, z), new Vector3(0.03f, 0.07f, 0.12f), m.reflector);
-            }
+            b.AddMesh(Geo.Strip(-hw, hw, L, 1f, 18f), Vector3.zero, Modes.Day && m.asphaltDay != null ? m.asphaltDay : m.asphalt);
             // боковые отбойники
             foreach (int s in new[] { -1, 1 })
             {
@@ -122,6 +126,68 @@ namespace NeonRush
                 for (float z = 6f; z < L; z += 8f)
                     b.Box(new Vector3(x - s * 0.21f, 0.6f, z), new Vector3(0.03f, 0.07f, 0.12f), m.reflector);
             }
+        }
+
+        /// <summary>Середина дороги: бетонный отбойник, а в режиме «Встречка» — двойная сплошная.</summary>
+        static void Median(Transform root, NeonMaterials m)
+        {
+            var b = new MeshBatcher();
+            b.Box(new Vector3(0, 0.45f, L / 2), new Vector3(0.6f, 0.9f, L), Modes.Day && m.concreteDay != null ? m.concreteDay : m.concrete);
+            b.Box(new Vector3(0, 0.94f, L / 2), new Vector3(0.22f, 0.08f, L), m.steel);
+            for (float z = 2f; z < L; z += 8f)
+            {
+                b.Box(new Vector3(-0.31f, 0.62f, z), new Vector3(0.03f, 0.07f, 0.12f), m.reflector);
+                b.Box(new Vector3(0.31f, 0.62f, z), new Vector3(0.03f, 0.07f, 0.12f), m.reflector);
+            }
+            var wall = new GameObject("Median").transform;
+            wall.SetParent(root, false);
+            b.Build(wall, new[] { m.reflector });
+
+            var line = new GameObject("MedianLine").transform;
+            line.SetParent(root, false);
+            b.Box(new Vector3(0, 0.012f, L / 2), new Vector3(1.1f, 0.012f, L), m.ground); // закрывает полосу под отбойником
+            foreach (int s in new[] { -1, 1 })
+                b.Box(new Vector3(s * 0.2f, 0.022f, L / 2), new Vector3(0.15f, 0.012f, L), m.carPaints[5]);
+            b.Build(line, new[] { m.ground, m.carPaints[5] });
+            ApplyMode(root);
+        }
+
+        public static void ApplyMode(Transform chunk)
+        {
+            chunk.Find("Median").gameObject.SetActive(!Modes.OncomingRoad);
+            chunk.Find("MedianLine").gameObject.SetActive(Modes.OncomingRoad);
+        }
+
+        /// <summary>Рекламный щит с картинкой из Art/Billboards. over — над дорогой, иначе сбоку на ногах.</summary>
+        static void Billboard(MeshBatcher b, NeonMaterials m, System.Random rnd, float x, float y, float z, float w, float legs)
+        {
+            if (m.billboards == null || m.billboards.Length == 0) return;
+            float h = w * 448f / 1024f;
+            b.Box(new Vector3(x, y, z), new Vector3(w + 0.5f, h + 0.5f, 0.4f), m.steel);
+            Sign(b, m.billboards[rnd.Next(m.billboards.Length)], new Vector3(x, y, z - 0.23f), w, h, 0f);
+            float top = y - h / 2f;
+            foreach (int s in new[] { -1, 1 })
+            {
+                float lx = x + s * w * 0.32f;
+                b.Box(new Vector3(lx, (top + legs) / 2f, z + 0.1f), new Vector3(0.35f, top - legs, 0.35f), m.steel);
+            }
+            if (Modes.Day) return;
+            for (int i = -1; i <= 1; i++) // подсветка снизу
+                b.Box(new Vector3(x + i * w * 0.3f, y - h / 2f - 0.5f, z - 0.9f), new Vector3(0.6f, 0.14f, 0.25f), m.lampWarm);
+        }
+
+        /// <summary>Щит на рамке прямо над полосами игрока — мимо не проедешь.</summary>
+        static void OverheadBillboard(MeshBatcher b, NeonMaterials m, System.Random rnd, float z)
+        {
+            if (m.billboards == null || m.billboards.Length == 0) return;
+            float px = RoadConfig.SideBarrierX + 0.7f;
+            foreach (int s in new[] { -1, 1 })
+                b.Box(new Vector3(s * px, 5.5f, z), new Vector3(0.5f, 11f, 0.5f), m.steel);
+            b.Box(new Vector3(0, 7.2f, z + 0.1f), new Vector3(px * 2f, 0.4f, 0.4f), m.steel);
+            b.Box(new Vector3(0, 10.8f, z + 0.1f), new Vector3(px * 2f, 0.4f, 0.4f), m.steel);
+            const float w = 11.5f, h = w * 448f / 1024f;
+            b.Box(new Vector3(7.8f, 9.2f, z), new Vector3(w + 0.4f, h + 0.4f, 0.35f), m.steel);
+            Sign(b, m.billboards[rnd.Next(m.billboards.Length)], new Vector3(7.8f, 9.2f, z - 0.2f), w, h, 0f);
         }
 
         static void Ground(MeshBatcher b, NeonMaterials m, float y, int onlySide = 0)
@@ -561,6 +627,24 @@ namespace NeonRush
             // портал въезда / выезда: большая стена вокруг дыры тоннеля
             void Portal(float z)
             {
+                if (Modes.Day)
+                {
+                    // днём вместо голой стены — каменная кладка, скалы вокруг и ворота
+                    b.Box(new Vector3(0, H + 2.2f, z), new Vector3(40f, 4.4f, 3f), m.stone);
+                    b.Box(new Vector3(0, H + 4.6f, z - 0.3f), new Vector3(41f, 0.6f, 4f), m.roofTile);
+                    foreach (int q in new[] { -1, 1 }) b.Box(new Vector3(q * (hw + 4f), H / 2f, z), new Vector3(8f, H, 3f), m.stone);
+                    if (z > L / 2f) return;
+                    var r = new System.Random(77);
+                    foreach (int q in new[] { -1, 1 })
+                    {
+                        Karst(b, m, r, q * 50f, z + 14f, 25f, 62f, -3f);
+                        Karst(b, m, r, q * 34f, z + 16f, 11f, 30f, -3f);
+                    }
+                    Karst(b, m, r, 0f, z + 33f, 24f, 48f, H);
+                    Karst(b, m, r, -15f, z + 22f, 14f, 24f, H);
+                    Karst(b, m, r, 17f, z + 22f, 14f, 28f, H);
+                    return;
+                }
                 b.Box(new Vector3(0, H + 8f, z), new Vector3(90f, 16f, 3f), m.concrete);
                 b.Box(new Vector3(-(hw + 22f), H / 2f, z), new Vector3(44f, H, 3f), m.concrete);
                 b.Box(new Vector3(hw + 22f, H / 2f, z), new Vector3(44f, H, 3f), m.concrete);

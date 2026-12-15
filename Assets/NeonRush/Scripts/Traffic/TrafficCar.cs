@@ -24,6 +24,11 @@ namespace NeonRush
         float _lcTimer;
         float _fromX;
         int _dir;
+        float _nudge; // сдвиг после касания, плавно возвращается
+        float _bx;    // место в полосе без сдвига
+
+        /// <summary>Машину задели сбоку — её чуть отталкивает, потом она возвращается в полосу.</summary>
+        public void Push(float dx) => _nudge = Mathf.Clamp(_nudge + dx, -1.4f, 1.4f);
 
         // для near miss
         [System.NonSerialized] public bool tracking;
@@ -45,7 +50,8 @@ namespace NeonRush
             targetLane = -1;
             laneChange = LaneChange.None;
             this.z = z;
-            x = oncoming ? RoadConfig.OncomingLaneX(lane) : RoadConfig.LaneX(lane);
+            _nudge = 0f;
+            x = _bx = oncoming ? RoadConfig.OncomingLaneX(lane) : RoadConfig.LaneX(lane);
             speed = baseSpeed = speedMs;
             tracking = false;
             minGap = 999f;
@@ -88,7 +94,8 @@ namespace NeonRush
                 _sideVel = Mathf.MoveTowards(_sideVel, 0f, 5f * dt);
                 _spin = Mathf.MoveTowards(_spin, 0f, 200f * dt);
                 _yaw += _spin * dt;
-                x = Mathf.Clamp(x + _sideVel * dt, 1.3f, RoadConfig.SideBarrierX - 1.3f);
+                float lo = Modes.OncomingRoad ? -RoadConfig.SideBarrierX + 1.3f : 1.3f;
+                x = Mathf.Clamp(x + _sideVel * dt, lo, RoadConfig.SideBarrierX - 1.3f);
                 z += speed * dt;
                 Apply();
                 return;
@@ -105,7 +112,7 @@ namespace NeonRush
                     {
                         laneChange = LaneChange.Moving;
                         _lcTimer = 0f;
-                        _fromX = x;
+                        _fromX = _bx;
                     }
                     break;
 
@@ -114,7 +121,7 @@ namespace NeonRush
                     Blink();
                     float t = Mathf.Clamp01(_lcTimer / MoveTime);
                     float s = t * t * (3f - 2f * t);
-                    x = Mathf.Lerp(_fromX, RoadConfig.LaneX(targetLane), s);
+                    _bx = Mathf.Lerp(_fromX, RoadConfig.LaneX(targetLane), s);
                     _yaw = Mathf.Sin(t * Mathf.PI) * _dir * 6f;
                     if (t >= 1f)
                     {
@@ -127,6 +134,8 @@ namespace NeonRush
                     break;
             }
 
+            _nudge = Mathf.MoveTowards(_nudge, 0f, 0.7f * dt);
+            x = _bx + _nudge;
             Apply();
         }
 

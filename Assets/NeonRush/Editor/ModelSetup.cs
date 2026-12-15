@@ -23,6 +23,7 @@ namespace NeonRush.EditorTools
             public string name, baseMap, normalMap, emissionMap, alpha;
             public float[] baseColor, emission;
             public float metallic, smoothness;
+            public bool paint;
         }
 
         [Serializable]
@@ -120,7 +121,15 @@ namespace NeonRush.EditorTools
                         remap[mm.name] = mats.lampWarm; // плафон фонаря светится
                         continue;
                     }
-                    remap[mm.name] = MakeMaterial(mm, mf.category, lit);
+                    var made = MakeMaterial(mm, mf.category, lit);
+                    if (mm.paint)
+                    {
+                        // чистый «металлик» ночью чёрный — оставляем лак с лёгким блеском
+                        made.SetFloat("_Metallic", Mathf.Min(0.25f, made.GetFloat("_Metallic")));
+                        made.SetFloat("_Smoothness", Mathf.Max(0.8f, made.GetFloat("_Smoothness")));
+                        lib.bodyPaint.Add(made);
+                    }
+                    remap[mm.name] = made;
                 }
 
                 var fbxDone = new HashSet<string>();
@@ -305,7 +314,8 @@ namespace NeonRush.EditorTools
             imp.importLights = false;
             imp.importBlendShapes = false;
             imp.importVisibility = false;
-            imp.isReadable = false;
+            string pack = Path.GetFileName(Path.GetDirectoryName(path));
+            imp.isReadable = pack.StartsWith("P") || pack.StartsWith("T"); // машины: из них вырезается капот для вида из салона
             imp.meshCompression = ModelImporterMeshCompression.Off;
             imp.importNormals = ModelImporterNormals.Import;
             imp.importTangents = ModelImporterTangents.CalculateMikk;

@@ -45,6 +45,15 @@ namespace NeonRush
 
         public static string ZoneName(ZoneType t)
         {
+            if (Modes.Day)
+                switch (t)
+                {
+                    case ZoneType.City: return "SAKURA AVENUE";
+                    case ZoneType.Embankment: return "ISLAND COAST";
+                    case ZoneType.Bridge: return "DRAGON BRIDGE";
+                    case ZoneType.Tunnel: return "MOUNTAIN PASS";
+                    default: return "JADE VALLEY";
+                }
             switch (t)
             {
                 case ZoneType.City: return "DOWNTOWN";
@@ -111,6 +120,7 @@ namespace NeonRush
             };
 
             var go = Take(spec);
+            SegmentBuilder.ApplyMode(go.transform);
             go.transform.position = new Vector3(0, 0, _nextZ);
             go.SetActive(true);
             _active.Add(new Chunk { go = go, key = spec.Key, startZ = _nextZ, type = _zone, zoneEndZ = _zoneEndZ });
@@ -137,12 +147,18 @@ namespace NeonRush
             return go;
         }
 
+        /// <summary>В меню сменили режим — убрать или вернуть отбойник на уже построенной дороге.</summary>
+        public void ApplyMode()
+        {
+            foreach (var c in _active) SegmentBuilder.ApplyMode(c.go.transform);
+        }
+
         void StartZone()
         {
             ZoneType next;
             if (!_hasZone)
             {
-                next = ZoneType.Embankment; // старт — набережная с колесом обозрения, как в видео
+                next = Modes.Day ? ZoneType.City : ZoneType.Embankment; // старт: аллея сакуры / ночью — набережная с колесом обозрения, как в видео
             }
             else if (_sinceBridge >= 2000f && _zone != ZoneType.Bridge)
             {

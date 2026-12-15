@@ -14,7 +14,7 @@ namespace NeonRush
     {
         public static CameraFollow I { get; private set; }
 
-        public enum Mode { Chase, Far, Hood }
+        public enum Mode { Chase, Far, Hood, Cockpit }
 
         public Volume volume;
         public float baseFov = 60f;
@@ -33,6 +33,19 @@ namespace NeonRush
         MotionBlur _mb;
         LensDistortion _ld;
 
+        // голова водителя: сдвиг и наклоны (только для вида из салона)
+        Vector3 _head, _hit, _hitVel;
+        float _lookYaw, _lookRoll, _lookPitch, _prevSpeed, _accel;
+
+        /// <summary>Камера сейчас внутри салона.</summary>
+        public bool Inside { get; private set; }
+
+        /// <summary>Толчок головы от удара: side −1..1 (0 — удар спереди), power 0..1.</summary>
+        public void HeadHit(float side, float power)
+        {
+            _hitVel += new Vector3(-side * 0.9f, -0.25f, side == 0f ? 1.1f : 0.35f) * Mathf.Clamp01(power);
+        }
+
         void Awake()
         {
             I = this;
@@ -43,6 +56,7 @@ namespace NeonRush
 
         void Start()
         {
+            CurrentMode = (Mode)(((SaveSystem.Data.camera % 4) + 4) % 4);
             if (volume != null && volume.profile != null)
             {
                 volume.profile.TryGet(out _ca);
@@ -62,6 +76,8 @@ namespace NeonRush
             _crashCamPos.z -= dz;
         }
 
+        public void Set(Mode m) => CurrentMode = m;
+
         public void Shake(float amount) => _shake = Mathf.Max(_shake, amount);
 
         void LateUpdate()
@@ -73,7 +89,25 @@ namespace NeonRush
             float dt = Time.unscaledDeltaTime;
 
             if (state == GameState.Racing && GameInput.CameraPressed)
-                CurrentMode = (Mode)(((int)CurrentMode + 1) % 3);
+            {
+                CurrentMode = (Mode)(((int)CurrentMode + 1) % 4);
+                SaveSystem.Data.camera = (int)CurrentMode;
+                SaveSystem.Save();
+            }
+
+            // салон виден только изнутри; при аварии и в меню камера снаружи
+            bool inside = CurrentMode == Mode.Cockpit && p.Cockpit != null &&
+                          (state == GameState.Racing || state == GameState.Countdown || state == GameState.Paused);
+            bool back = state == GameState.Racing && GameInput.LookBack;
+            if (back) inside = false;
+            Inside = inside;
+            if (p.Cockpit != null) p.Cockpit.SetInside(inside);
+            _cam.nearClipPlane = inside ? 0.03f : 0.1f;
+            if (dt > 1e-4f)
+            {
+                _accel = Mathf.Lerp(_accel, Mathf.Clamp((p.SpeedMs - _prevSpeed) / dt, -40f, 15f), 1f - Mathf.Exp(-9f * dt));
+                _prevSpeed = p.SpeedMs;
+            }
 
             Vector3 car = p.transform.position;
             float speedN = Mathf.InverseLerp(60f, 300f, p.SpeedKmh);
@@ -81,6 +115,10 @@ namespace NeonRush
 
             switch (state)
             {
+                case GameState.Title when Showroom.I != null:
+                    _cam.fieldOfView = targetFov = Showroom.I.Drive(transform, dt);
+                    _cam.nearClipPlane = Showroom.I.Inside ? 0.03f : 0.1f;
+                    break;
                 case GameState.Title:
                 {
                     _orbit += dt * 14f;
@@ -109,7 +147,38 @@ namespace NeonRush
                 }
                 default:
                 {
-                    _camX = Mathf.Lerp(_camX, p.X, 1f - Mathf.Exp(-7f * dt));
+                    _camX = Mathf.Lerp(_camX, p.X, 1f - Mathf.Exp(-11f * dt));
+                    if (back)
+                    {
+                        // взгляд назад: с заднего бампера
+                        transform.position = car + new Vector3(0f, Mathf.Clamp(p.Size.height * 0.8f, 1.1f, 2.4f), -p.Size.length / 2f - 0.15f);
+                        transform.rotation = Quaternion.Euler(3f, 180f, 0f);
+                        _cam.fieldOfView = targetFov = 62f;
+                        break;
+                    }
+                    if (inside)
+                    {
+                        // тормоз тянет голову вперёд (до 3 см), газ — назад (до 2 см), поворот — вбок
+                        var want = new Vector3(Mathf.Clamp(-p.LateralVelocity * 0.0016f, -0.02f, 0.02f), 0f,
+                            _accel < 0f ? Mathf.Clamp(-_accel / 34f, 0f, 1f) * 0.03f : -Mathf.Clamp01(_accel / 10f) * 0.02f);
+                        _head = Vector3.Lerp(_head, want, 1f - Mathf.Exp(-7f * dt));
+                        // удар: короткий толчок и возврат примерно за 0,25 с
+                        float h = Mathf.Min(dt, 0.02f);
+                        _hitVel += (-_hit * 420f - _hitVel * 26f) * h;
+                        _hit = Vector3.ClampMagnitude(_hit + _hitVel * h, 0.05f);
+
+                        var br = p.Cockpit.BodyRotation;
+                        transform.position = p.Cockpit.EyeWorld + br * (_head + _hit);
+                        // взгляд доворачивает за рулём до 4°, горизонт валится не больше чем на 1,5°
+                        _lookYaw = Mathf.Lerp(_lookYaw, p.Wheel * 4f, 1f - Mathf.Exp(-8f * dt));
+                        _lookRoll = Mathf.Lerp(_lookRoll, Mathf.Clamp(Mathf.DeltaAngle(0f, br.eulerAngles.z) * 0.4f, -1.5f, 1.5f), 1f - Mathf.Exp(-9f * dt));
+                        _lookPitch = Mathf.Lerp(_lookPitch, _accel < -8f ? 1.1f : 0f, 1f - Mathf.Exp(-6f * dt));
+                        transform.rotation = Quaternion.Euler(3.5f + Mathf.DeltaAngle(0f, br.eulerAngles.x) * 0.6f + _lookPitch + _hit.z * 60f, br.eulerAngles.y + _lookYaw, _lookRoll - _hit.x * 40f);
+                        targetFov = Mathf.Lerp(68f, 78f, speedN) + (p.NitroActive ? 4f : 0f);
+                        _shake = Mathf.Min(_shake, 0.02f);
+                        if (state == GameState.Racing && p.SpeedKmh > 180f) _shake = Mathf.Max(_shake, 0.004f + (p.SpeedKmh - 180f) / 110f * 0.006f);
+                        break;
+                    }
                     Vector3 offset, lookAhead;
                     switch (CurrentMode)
                     {
@@ -131,7 +200,7 @@ namespace NeonRush
                     var lookPoint = new Vector3(Mathf.Lerp(_camX, p.X, 0.6f), 0, car.z) + lookAhead;
                     transform.rotation = Quaternion.LookRotation(lookPoint - transform.position);
                     // лёгкий наклон горизонта в повороте
-                    transform.rotation *= Quaternion.Euler(0, 0, -p.LateralVelocity * 0.25f);
+                    transform.rotation *= Quaternion.Euler(0, 0, -p.LateralVelocity * 0.16f);
 
                     if (state == GameState.Racing && p.SpeedKmh > 180f)
                         _shake = Mathf.Max(_shake, (p.SpeedKmh - 180f) / 140f * 0.06f);
@@ -156,7 +225,8 @@ namespace NeonRush
                 float target = p.NitroActive ? 0.75f : 0.06f + speedN * 0.15f;
                 _ca.intensity.value = Mathf.Lerp(_ca.intensity.value, target, 1f - Mathf.Exp(-6f * dt));
             }
-            if (_mb != null)
+            if (_mb != null && inside) _mb.intensity.value = 0f; // иначе смазывается торпедо
+            else if (_mb != null)
                 _mb.intensity.value = state == GameState.Racing ? Mathf.Lerp(0.05f, 0.45f, speedN) + (p.NitroActive ? 0.2f : 0f) : 0.05f;
             if (_ld != null)
             {

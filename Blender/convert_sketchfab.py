@@ -41,11 +41,52 @@ def zh(job, name, title, kind, uid):
                 paint=r"_Bodymat$", items=[dict(name=name, kind=kind, front="+X")])
 
 
-JOBS = [
+LX = "Lexyc16"
+
+
+def car(job, uid, author, title, name, display, length, tex=1024, **slots):
+    """Машина игрока с явным списком: какой материал — краска, стёкла, фары, стопы, колёса, что выбросить."""
+    return dict(id=job, cat="player", tex=tex, author=author, title=title, uid=uid, slots=slots,
+                items=[dict(name=name, kind="Sport", front="-Y", length=length, display=display)])
+
+
+NEW_CARS = [
+    car("P4_RX7FD", "d35ff630df614771b82e7b2f59035b1e", LX, "Mazda RX-7 FD", "RX7FD", "MAZDA RX-7 FD", 4.29,
+        paint=["Material.007"], glass=["Material.003"], head=["Material.008"], tail=["Material.016"],
+        wheels=["Material.014", "Material.011", "Material.015"]),
+    car("P5_R34", "ff8fb2251dfa4bb9979e7022c5a6666c", LX, "Nissan Skyline R34 GT-R", "SkylineR34", "SKYLINE R34 GT-R", 4.60,
+        paint=["Material.001"], glass=["Material.006"], head=["Material"], tail=["Material.009"],
+        wheels=["Material.012", "Material.010"]),
+    car("P6_NSX", "1cc15628a00a4739a6b6c01128927c8d", LX, "Honda NSX 1990", "NSX", "HONDA NSX", 4.41,
+        paint=["Material.003"], glass=["Material.004"], head=["Material.014"], tail=["Material.009"],
+        wheels=["Material.023", "Material.021", "Material.011", "Material.018"]),
+    car("P7_AE86", "fe02fba6302e450ea8424591493341ea", LX, "Toyota Corolla AE86 Trueno", "AE86", "TOYOTA AE86", 4.20,
+        paint=["Material.001"], glass=["Material.011"], head=["Material.005"], tail=["Material.006", "Material.014"],
+        wheels=["Material.003", "Material.004", "Material.020"], drop=["tofu_shop.002"], flat=dict(fposters=(0.75, 0.75, 0.72))),
+    car("P8_RX7FC", "8ac0df459f514950ab83ac37109a06ab", LX, "Mazda RX-7 FC", "RX7FC", "MAZDA RX-7 FC", 4.31,
+        paint=["Material"], glass=["Material.002"], head=["Material.012"], tail=["Material.015"],
+        wheels=["Material.005", "Material.006"], drop=["Material.010"]),
+    car("P9_S15", "2c3481e502c24d818d23a5eb2be8dac9", "Socksthecat", "Nissan Silvia S15 Custom", "SilviaS15", "SILVIA S15", 4.75,
+        paint=["BODY1"], glass=["window"], head=["hlgl"], tail=["tlgl"],
+        wheels=["wheel_1", "ln_1", "ln_2", "logo_1", "logo_2", "center_1", "center_2", "generic_tyre1", "generic_tread1"],
+        thin=[("ln_1", 0.12), ("wheel_1", 0.55), ("logo_2", 0.3), ("logo_1", 0.2), ("S15_ST_RS", 0.4), ("LEATHERS13TSSTER", 0.4), ("seat2", 0.5)]),
+    car("PA_STI", "08296bc950364621b6174a3078bb19e0", "MACULTARTS", "Subaru Impreza WRX STi 2004 Custom", "ImprezaSTi", "IMPREZA WRX STi", 4.47,
+        paint=["Car_Paint"], glass=["Window"], head=["Clear"], tail=["material"], wheels=["material_20", "Tire"]),
+    car("PB_Delta", "85614131e0dc4613a948472aaa935fc7", "begemot.988888", "Lancia Delta HF Integrale Evo 2", "DeltaEvo", "DELTA INTEGRALE", 3.92,
+        paint=["Paint"], glass=["glass"], head=["Light"], tail=["Light_Rear"], wheels=["material", "Tire", "rim_2"],
+        drop=["LightBump", "LightBump_rear", "Red_Suns", "Legion", "Legend", "Cube"], flat=dict(Paint=(0.62, 0.62, 0.62)),
+        thin=[("material", 0.4), ("detail_1", 0.6), ("rim_2", 0.6)]),
+    car("PC_Teal", "31c0f68f6e754cbf915a42ee89df2838", "Kitso_3d", "Teal Widebody Drift Coupe", "TealCoupe", "WIDEBODY DRIFT", 4.50, tex=2048,
+        paint=["Rx7_Kitso_1001_AlbedoTransparency"], glass=["Rx7_Kitso_1012_AlbedoTransparency"],
+        lamps=True, wheel_objs=r"polySurface(450|815|911|1186)_", thin=[("obj:polySurface(450|815|911|1186)_", 0.4), ("obj:polySurface392_", 0.35),
+        ("obj:polySurface295_", 0.3), ("obj:pCube2[456]_", 0.3)]),
+]
+
+JOBS = NEW_CARS + [
     dict(id="P1_HSV010GT", cat="player", tex=2048, author="VuckyZ", title="Honda HSV-010 GT",
-         uid="1c978e693a504ad089d57e040f47ed03", split_lights=r"^LIGHTS_(GLASS|POD)$",
+         uid="1c978e693a504ad089d57e040f47ed03", split_lights=r"LIGHTS_GLASS$", livery=["BODY_NUMBER_CARBON", "CAR_BODY_PAINT", "CARBON_FIBER"],
          items=[dict(name="HSV010GT", kind="Sport", front="+X", length=4.67, display="HSV-010 GT")]),
-    dict(id="P3_SkylineGT500", cat="player", tex=2048, author="vecarz", title="Nissan Skyline GT500",
+    dict(id="P3_SkylineGT500", cat="player", tex=2048, author="vecarz", title="Nissan Skyline GT500", livery=["body", "badge", "emblem"],
          uid="0e24a69df7384890b59132005ec6c331",
          items=[dict(name="SkylineGT500", kind="Sport", front="-Y", length=4.67, display="SKYLINE GT500")]),
     zh("T06_Fairheaven", "Fairheaven", "Fairheaven LT '80 - Low Poly Model", "Sedan", "e2678da920cc4be68dbc193727919ffb"),
@@ -222,7 +263,14 @@ def save_image(img, max_size):
 
 def material_info(m, max_tex):
     info = dict(name=m.name, baseColor=[0.8, 0.8, 0.8, 1.0], baseMap="", normalMap="", emissionMap="",
-                emission=[0.0, 0.0, 0.0], metallic=0.0, smoothness=0.4, alpha="opaque")
+                emission=[0.0, 0.0, 0.0], metallic=0.0, smoothness=0.4, alpha="opaque", paint=bool(m.get("nr_paint")))
+    if m.get("nr_palette"):
+        info.update(baseColor=[1.0, 1.0, 1.0, 1.0], baseMap=m["nr_palette"], metallic=0.55 if "Metal" in m.name else 0.0,
+                    smoothness=0.72 if "Metal" in m.name else 0.5)
+        return info
+    if m.get("nr_flat"):
+        info.update(baseColor=list(m["nr_flat"]) + [1.0], smoothness=0.6)
+        return info
     if not m.use_nodes:
         info["baseColor"] = list(m.diffuse_color)
         return info
@@ -363,6 +411,309 @@ def join(objs, name):
     return o
 
 
+def local_name(job, m):
+    n = m.name
+    return n[len(job["id"]) + 2:] if n.startswith(job["id"] + "__") else n
+
+
+def to_srgb(v):
+    v = max(0.0, min(1.0, float(v)))
+    return 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+
+
+def is_flat(m):
+    """Материал без единой картинки: его цвет можно положить в общую палитру."""
+    if not m.use_nodes:
+        return True
+    return not any(n.type == 'TEX_IMAGE' for n in m.node_tree.nodes)
+
+
+def flat_color(m):
+    b = next((n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if m.use_nodes else None
+    if b is None:
+        return tuple(m.diffuse_color[:3]), 0.0
+    return tuple(b.inputs['Base Color'].default_value[:3]), float(b.inputs['Metallic'].default_value)
+
+
+def apply_slots(job, objs):
+    """Новые машины: раздаём роли материалам, режем лишнее, все простые цвета складываем в одну палитру."""
+    S = job["slots"]
+    nr = dict(head=nr_mat("NR_HeadLight", (1, 1, 0.9, 1)), tail=nr_mat("NR_TailLight", (1, 0, 0, 1)), glass=nr_mat("NR_Glass", (0.05, 0.05, 0.08, 1)))
+    names = {m.name: local_name(job, m) for m in bpy.data.materials}
+    for m in bpy.data.materials:
+        n = names[m.name]
+        if n in S.get("paint", []):
+            m["nr_paint"] = 1
+        for k, col in S.get("flat", {}).items():
+            if n == k or (len(k) > 6 and n.startswith(k)):
+                m["nr_flat"] = col
+    # упрощение тяжёлых деталей
+    for pat, ratio in S.get("thin", []):
+        for o in objs:
+            if pat.startswith("obj:"):
+                hit = re.search(pat[4:], o.name) is not None
+            else:
+                cnt = {}
+                for p in o.data.polygons:
+                    m = o.data.materials[p.material_index]
+                    cnt[names[m.name]] = cnt.get(names[m.name], 0) + 1
+                hit = bool(cnt) and max(cnt, key=cnt.get) == pat
+            if hit and len(o.data.polygons) > 60:
+                md = o.modifiers.new("thin", 'DECIMATE')
+                md.ratio = ratio
+                deselect()
+                o.select_set(True)
+                bpy.context.view_layer.objects.active = o
+                bpy.ops.object.modifier_apply(modifier=md.name)
+    # палитра
+    cells = []
+    pal = {}
+    for kind in ("Metal", "Trim"):
+        m = bpy.data.materials.new(job["id"] + "__Palette" + kind)
+        m.use_nodes = True
+        pal[kind] = m
+    special = set(S.get("paint", []) + S.get("drop", []))
+    half = {}
+    for o in objs:
+        me = o.data
+        while len(me.uv_layers) > 1:
+            me.uv_layers.remove(me.uv_layers[-1])
+        if not me.uv_layers:
+            me.uv_layers.new(name="UVMap")
+        me.uv_layers[0].name = "UVMap"
+        uv = me.uv_layers[0].data
+        kill = []
+        n0 = len(me.materials)
+        slot = {}
+
+        def idx(mat):
+            if mat.name not in slot:
+                me.materials.append(mat)
+                slot[mat.name] = len(me.materials) - 1
+            return slot[mat.name]
+
+        for p in me.polygons:
+            m = me.materials[p.material_index]
+            n = names[m.name]
+            if n in S.get("drop", []):
+                kill.append(p.index)
+                continue
+            if n in S.get("glass", []):
+                p.material_index = idx(nr["glass"])
+                continue
+            if n in S.get("head", []) and p.center.y < 0:
+                p.material_index = idx(nr["head"])
+                continue
+            if n in S.get("tail", []) and p.center.y > 0:
+                p.material_index = idx(nr["tail"])
+                continue
+            if n in special or m.get("nr_flat") or not is_flat(m):
+                continue
+            col, met = flat_color(m)
+            key = tuple(int(round(to_srgb(c) * 255)) for c in col)
+            if key not in cells:
+                cells.append(key)
+            c = cells.index(key)
+            for li in p.loop_indices:
+                uv[li].uv = ((c % 8 + 0.5) / 8, (c // 8 + 0.5) / 8)
+            p.material_index = idx(pal["Metal" if met > 0.5 else "Trim"])
+        if kill:
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            bm.faces.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[bm.faces[i] for i in kill], context='FACES')
+            bm.to_mesh(me)
+            bm.free()
+    arr = np.ones((64, 64, 4), dtype=np.float32)
+    for i, key in enumerate(cells[:64]):
+        y, x = (i // 8) * 8, (i % 8) * 8
+        arr[y:y + 8, x:x + 8, :3] = np.array(key, dtype=np.float32) / 255
+    img = bpy.data.images.new("pal", 64, 64, alpha=True)
+    img.pixels.foreach_set(arr.ravel())
+    rel = "Textures/pal_%s.png" % job["id"]
+    img.filepath_raw = os.path.join(OUT, rel)
+    img.file_format = 'PNG'
+    img.save()
+    for m in pal.values():
+        m["nr_palette"] = rel
+    log("палитра", job["id"], len(cells), "цветов")
+    return [o for o in objs if len(o.data.polygons) > 0]
+
+
+def clean_slots(o):
+    """Одинаковые и пустые материалы — убрать: каждый лишний — это лишняя отрисовка в игре."""
+    me = o.data
+    first, order = {}, []
+    remap = {}
+    used = set(p.material_index for p in me.polygons)
+    for i, m in enumerate(me.materials):
+        if i not in used or m is None:
+            continue
+        if m.name not in first:
+            first[m.name] = len(order)
+            order.append(m)
+        remap[i] = first[m.name]
+    ids = [remap[p.material_index] for p in me.polygons]
+    me.materials.clear()
+    for m in order:
+        me.materials.append(m)
+    me.polygons.foreach_set("material_index", ids)
+    me.update()
+
+
+def straighten(w):
+    """Колесо с развалом ставим ровно, иначе при вращении оно виляет."""
+    v = np.array([c.co for c in w.data.vertices], dtype=np.float64)
+    val, vec = np.linalg.eigh(np.cov((v - v.mean(0)).T))
+    ax = Vector(vec[:, 0])
+    if ax.x < 0:
+        ax = -ax
+    ang = math.degrees(ax.angle(Vector((1, 0, 0))))
+    if 0.4 < ang < 20:
+        q = ax.rotation_difference(Vector((1, 0, 0)))
+        w.data.transform(q.to_matrix().to_4x4())
+        w.data.update()
+        log("  колесо выпрямлено на %.1f°" % ang, w.name)
+
+
+def livery_uv(body):
+    """Вторая развёртка: борта, верх, нос и корма кузова — на один общий лист раскраски."""
+    me = body.data
+    while len(me.uv_layers) > 1:
+        me.uv_layers.remove(me.uv_layers[-1])
+    lay = me.uv_layers.new(name="Livery")
+    mn, mx = world_bbox([body])
+    size = mx - mn
+
+    def put(u, v, r):  # r — прямоугольник листа (x0, y0, x1, y1) в долях, y сверху вниз
+        return (r[0] + (r[2] - r[0]) * min(max(u, 0.004), 0.996), 1 - (r[3] - (r[3] - r[1]) * min(max(v, 0.01), 0.99)))
+
+    LEFT, RIGHT, TOP = (0, 0, 1, 560 / 2048), (0, 560 / 2048, 1, 1120 / 2048), (0, 1120 / 2048, 1, 1770 / 2048)
+    FRONT, BACK = (0, 1770 / 2048, 0.5, 1), (0.5, 1770 / 2048, 1, 1)
+    data = lay.data
+    vs = me.vertices
+    for p in me.polygons:
+        n = p.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        if az > 0.62 or (az > ax and az > ay * 0.9):
+            side = "T"
+        elif ay > ax * 1.15:
+            side = "F" if n.y < 0 else "B"
+        else:
+            side = "L" if n.x > 0 else "R"
+        for li, vi in zip(p.loop_indices, p.vertices):
+            c = vs[vi].co
+            x, y, z = (c.x - mn.x) / size.x, (c.y - mn.y) / size.y, (c.z - mn.z) / size.z
+            if side == "T":
+                data[li].uv = put(y, 1 - x, TOP)
+            elif side == "L":
+                data[li].uv = put(y, z, LEFT)
+            elif side == "R":
+                data[li].uv = put(1 - y, z, RIGHT)
+            elif side == "F":
+                data[li].uv = put(x, z, FRONT)
+            else:
+                data[li].uv = put(1 - x, z, BACK)
+    me.uv_layers.active_index = 0
+
+
+def wheels_by_slots(job, objs):
+    """Колёса новых машин: по материалам и именам, плюс мелочь (гайки, колпачки) внутри колеса."""
+    S = job["slots"]
+    wm = set(S.get("wheels", []))
+    wre = re.compile(S["wheel_objs"]) if S.get("wheel_objs") else None
+    src = []
+    for o in objs:
+        tag = o.get("nr_wheel", 0)
+        if tag or (wre is not None and wre.search(o.name)):
+            src.append(o)
+    tyres = {}
+    for o in src:
+        for q, part in split_by_quadrant(o):
+            tyres.setdefault(q, []).append(part)
+    parts = set(p for l in tyres.values() for p in l)
+    boxes = {q: world_bbox(l) for q, l in tyres.items()}
+    for o in list(objs):
+        if o in parts or not o.data.polygons:
+            continue
+        mn, mx = world_bbox([o])
+        c = (mn + mx) / 2
+        for q, (a, b) in boxes.items():
+            w = (a + b) / 2
+            e = 0.02
+            if all(mn[i] > a[i] - e and mx[i] < b[i] + e for i in range(3)) and abs(c.y - w.y) < 0.02 and abs(c.z - w.z) < 0.02:
+                tyres[q].append(o)
+                parts.add(o)
+                break
+    return tyres, [o for o in objs if o not in parts]
+
+
+def add_lamps(body):
+    """У машины нет отдельных фар: кладём тонкие полоски света на нос и корму по форме кузова."""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    bvh = BVHTree.FromObject(body, dg)
+    mn, mx = world_bbox([body])
+    half, parts = (mx.x - mn.x) / 2, []
+    for back in (False, True):
+        mat = nr_mat("NR_TailLight" if back else "NR_HeadLight", (1, 0, 0, 1))
+        z0, z1 = (0.66, 0.71) if back else (0.55, 0.60)
+        x0, x1 = (0.30, 0.72) if back else (0.48, 0.72)
+        d = Vector((0, -1, 0)) if back else Vector((0, 1, 0))
+        for s in (-1, 1):
+            vs, fs, n = [], [], 8
+            for i in range(n + 1):
+                x = s * half * (x0 + (x1 - x0) * i / n)
+                for z in (z0, z1):
+                    hit = bvh.ray_cast(Vector((x, mx.y + 1 if back else mn.y - 1, z)), d)[0]
+                    vs.append((x, (hit.y if hit else (mx.y if back else mn.y) * 0.95) - d.y * 0.012, z))
+            ys = sorted(v[1] for v in vs)
+            med = ys[len(ys) // 2]
+            vs = [(v[0], med if abs(v[1] - med) > 0.25 else v[1], v[2]) for v in vs]
+            for i in range(n):
+                a = i * 2
+                f = (a, a + 1, a + 3, a + 2)
+                fs.append(f if (s > 0) == back else f[::-1])
+            me = bpy.data.meshes.new("lamp")
+            me.from_pydata(vs, [], fs)
+            me.materials.append(mat)
+            me.uv_layers.new(name="UVMap")
+            ob = bpy.data.objects.new("lamp", me)
+            bpy.context.scene.collection.objects.link(ob)
+            parts.append(ob)
+    return join([body] + parts, "Body")
+
+
+def tag_wheels(job, objs):
+    """Объекты, где есть и колесо, и кузов, режем по материалу; колёсные части помечаем."""
+    wm = set(job["slots"].get("wheels", []))
+    if not wm:
+        return objs
+    out = []
+    for o in objs:
+        ids = [i for i, m in enumerate(o.data.materials) if m is not None and local_name(job, m) in wm]
+        sel = [p.material_index in ids for p in o.data.polygons]
+        if not any(sel):
+            out.append(o)
+            continue
+        if all(sel):
+            o["nr_wheel"] = 1
+            out.append(o)
+            continue
+        new = o.copy()
+        new.data = o.data.copy()
+        bpy.context.scene.collection.objects.link(new)
+        for ob, keep in ((o, False), (new, True)):
+            bm = bmesh.new()
+            bm.from_mesh(ob.data)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.material_index in ids) != keep], context='FACES')
+            bm.to_mesh(ob.data)
+            bm.free()
+        new["nr_wheel"] = 1
+        out += [o, new]
+    return out
+
+
 def build_car(job, item, objs, yaw):
     # ставим машину носом в -Y, центр в 0
     mn, mx = world_bbox(objs)
@@ -379,16 +730,28 @@ def build_car(job, item, objs, yaw):
     mn, mx = world_bbox(objs)
     apply_matrix(objs, Matrix.Translation(Vector((-(mn.x + mx.x) / 2, -(mn.y + mx.y) / 2, -mn.z))))
 
-    classify_materials(job, objs)
-
-    wheels_src = [o for o in objs if WHEEL_RE.search(o.get("nr_path", o.name) + "|" +
-                                                     ",".join(m.name for m in o.data.materials if m))
-                  and not NOT_WHEEL_RE.search(o.get("nr_path", o.name))]
-    body_src = [o for o in objs if o not in wheels_src]
-    quads = {}
-    for o in wheels_src:
-        for q, part in split_by_quadrant(o):
-            quads.setdefault(q, []).append(part)
+    if job.get("slots"):
+        objs = tag_wheels(job, objs)
+        objs = apply_slots(job, objs)
+        # длину меряем ещё раз: после удаления лишнего (пол, подставка) она могла измениться
+        mn, mx = world_bbox(objs)
+        apply_matrix(objs, Matrix.Scale(item["length"] / (mx.y - mn.y), 4))
+        mn, mx = world_bbox(objs)
+        apply_matrix(objs, Matrix.Translation(Vector((-(mn.x + mx.x) / 2, -(mn.y + mx.y) / 2, -mn.z))))
+        quads, body_src = wheels_by_slots(job, objs)
+    else:
+        for m in bpy.data.materials:
+            if local_name(job, m) in job.get("livery", []):
+                m["nr_paint"] = 1
+        classify_materials(job, objs)
+        wheels_src = [o for o in objs if WHEEL_RE.search(o.get("nr_path", o.name) + "|" +
+                                                         ",".join(m.name for m in o.data.materials if m))
+                      and not NOT_WHEEL_RE.search(o.get("nr_path", o.name))]
+        body_src = [o for o in objs if o not in wheels_src]
+        quads = {}
+        for o in wheels_src:
+            for q, part in split_by_quadrant(o):
+                quads.setdefault(q, []).append(part)
     wheels = []
     radius = 0.0
     for q in ["FL", "FR", "RL", "RR"]:
@@ -399,12 +762,28 @@ def build_car(job, item, objs, yaw):
         w.select_set(True)
         bpy.context.view_layer.objects.active = w
         bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='BOUNDS')
+        if job.get("slots"):
+            straighten(w)
+            clean_slots(w)
         wmn, wmx = world_bbox([w])
         radius = max(radius, (wmx.z - wmn.z) / 2)
         wheels.append(w)
     if len(wheels) not in (0, 4):
         log("WARNING: колёс", len(wheels), item["name"])
     body = join(body_src, "Body")
+    if job.get("slots"):
+        clean_slots(body)
+        if wheels:  # низ — по колёсам, а не по губе бампера
+            low = min(world_bbox([w])[0].z for w in wheels)
+            apply_matrix([body], Matrix.Translation(Vector((0, 0, -low))))
+            for w in wheels:
+                w.location.z -= low
+            bpy.context.view_layer.update()
+        if job["slots"].get("lamps"):
+            body = add_lamps(body)
+    if job["cat"] == "player":
+        livery_uv(body)
+        log("  материалов: кузов %d" % len(body.data.materials), [m.name.split("__")[-1][:18] for m in body.data.materials])
     root = bpy.data.objects.new("NR_" + item["name"], None)
     bpy.context.scene.collection.objects.link(root)
     for o in [body] + wheels:
@@ -585,6 +964,7 @@ def run_job(job):
     outdir = os.path.join(OUT, job["id"])
     os.makedirs(outdir, exist_ok=True)
     items_meta = []
+    car_mats = set()
     cat = job["cat"]
     if cat in ("player", "traffic"):
         for item, objs, yaw in groups:
@@ -592,6 +972,7 @@ def run_job(job):
             preview([root], os.path.join(PREV, "%s__%s.png" % (job["id"], item["name"])) if PREV else "", True)
             export_fbx(root, os.path.join(outdir, meta["fbx"]))
             items_meta.append(meta)
+            car_mats.update(m.name for o in root.children_recursive for m in o.data.materials if m)
             # убираем готовую машину, чтобы не мешала следующей
             for o in [root] + list(root.children_recursive):
                 bpy.data.objects.remove(o, do_unlink=True)
@@ -618,7 +999,7 @@ def run_job(job):
         if o.type == 'MESH':
             used_mats.update(m.name for m in o.data.materials if m)
     if cat in ("player", "traffic"):
-        used_mats = None  # машины уже удалены — берём все материалы файла
+        used_mats = car_mats if cat == "player" else None  # машины уже удалены — берём все материалы файла
     mats = []
     for m in bpy.data.materials:
         if m.name.startswith("NR_") or m.users == 0:
