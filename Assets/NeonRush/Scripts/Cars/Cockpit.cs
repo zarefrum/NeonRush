@@ -52,6 +52,7 @@ namespace NeonRush
         readonly List<Material> _own = new List<Material>();
         readonly List<Renderer> _model = new List<Renderer>();
         bool _visible, _hoodDone;
+        float _hoodFrom; // у кого капот начинается дальше обычного: на сколько метров
         Vector2 _swing, _swingVel;
         float _lastSpeed;
 
@@ -79,13 +80,14 @@ namespace NeonRush
                     c._type = WheelType.Race;
                     c._style = Styles[1];
                     break;
-                case "RX7FD": c.Seat(0.34f, 0.98f, -0.2f, WheelType.Road, 0); break;
-                case "RX7FC": c.Seat(0.34f, 1.0f, -0.2f, WheelType.Road, 1); break;
-                case "SkylineR34": c.Seat(0.36f, 1.06f, -0.2f, WheelType.Road, 1); break;
-                case "NSX": c.Seat(0.36f, 0.94f, 0.05f, WheelType.Road, 0); break;
-                case "AE86": c.Seat(0.34f, 1.0f, -0.1f, WheelType.Retro, 2); break;
+                case "RX7FD": c.Seat(0.34f, 1.08f, -0.2f, WheelType.Road, 0); break;
+                case "RX7FC": c.Seat(0.34f, 1.09f, -0.2f, WheelType.Road, 1); break;
+                case "SkylineR34": c.Seat(0.36f, 1.18f, -0.2f, WheelType.Road, 1); c._hoodFrom = 0.26f; break;
+                case "NSX": c.Seat(0.36f, 1.02f, 0.05f, WheelType.Road, 0); break;
+                case "Z350": c.Seat(0.36f, 1.18f, -0.2f, WheelType.Road, 1); c._hoodFrom = 0.04f; break;
+                case "AE86": c.Seat(0.34f, 1.1f, -0.1f, WheelType.Retro, 2); break;
                 case "SilviaS15": c.Seat(0.36f, 0.98f, -0.2f, WheelType.Race, 0, true); break;
-                case "ImprezaSTi": c.Seat(0.36f, 1.12f, -0.1f, WheelType.Road, 1); break;
+                case "ImprezaSTi": c.Seat(0.36f, 1.2f, -0.1f, WheelType.Road, 1); break;
                 case "DeltaEvo": c.Seat(-0.34f, 1.12f, -0.1f, WheelType.Retro, 0); break;
                 case "TealCoupe": c.Seat(-0.36f, 0.94f, -0.15f, WheelType.Race, 1, true); break;
                 default:
@@ -587,7 +589,9 @@ namespace NeonRush
         void BuildHood()
         {
             _hoodDone = true;
-            float cut = _eye.z + 1.0f, maxY = _eye.y - 0.1f;
+            float cut = _eye.z + 1.0f + _hoodFrom, maxY = _eye.y - 0.1f;
+            var wallV = new List<Vector3>(); // чёрная стенка под задним краем капота: закрывает щель до торпеды
+            var wallT = new List<int>();
             var root = new GameObject("Hood").transform;
             root.SetParent(_interior.transform, false);
             root.localPosition = -_interior.transform.localPosition; // координаты кузова
@@ -615,6 +619,43 @@ namespace NeonRush
                 var uv = new List<Vector2>();
                 var subs = new List<List<int>>();
                 var mats = new List<Material>();
+                // точка на линии среза между двумя вершинами (или сама вершина)
+                int Between(int p, int q, float t)
+                {
+                    v.Add(Vector3.Lerp(pos[p], pos[q], t));
+                    var nv = sn.Length > 0 ? mx.MultiplyVector(Vector3.Lerp(sn[p], sn[q], t)) : Vector3.up;
+                    n.Add(nv.sqrMagnitude > 1e-6f ? nv.normalized : Vector3.up);
+                    if (st.Length > 0)
+                    {
+                        var tv = mx.MultiplyVector(Vector3.Lerp(st[p], st[q], t)).normalized;
+                        if (tv.sqrMagnitude < 0.5f) tv = Vector3.right;
+                        tg.Add(new Vector4(tv.x, tv.y, tv.z, st[p].w));
+                    }
+                    uv.Add(su.Length > 0 ? Vector2.Lerp(su[p], su[q], t) : Vector2.zero);
+                    return v.Count - 1;
+                }
+                // треугольник, который пересекает линию среза: оставляем переднюю часть
+                void Clip(int i0, int i1, int i2, List<int> outT)
+                {
+                    var src3 = new[] { i0, i1, i2 };
+                    var poly = new List<int>();
+                    var edge = new List<Vector3>();
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int p = src3[k], q = src3[(k + 1) % 3];
+                        bool pin = pos[p].z >= cut, qin = pos[q].z >= cut;
+                        if (pin) poly.Add(Between(p, p, 0f));
+                        if (pin == qin) continue;
+                        poly.Add(Between(p, q, (cut - pos[p].z) / (pos[q].z - pos[p].z)));
+                        edge.Add(v[v.Count - 1]);
+                    }
+                    for (int k = 2; k < poly.Count; k++) { outT.Add(poly[0]); outT.Add(poly[k - 1]); outT.Add(poly[k]); }
+                    if (edge.Count < 2) return;
+                    int w = wallV.Count;
+                    wallV.Add(edge[0]); wallV.Add(edge[1]);
+                    wallV.Add(edge[0] + Vector3.down * 0.35f); wallV.Add(edge[1] + Vector3.down * 0.35f);
+                    wallT.AddRange(new[] { w, w + 1, w + 2, w + 1, w + 3, w + 2, w, w + 2, w + 1, w + 1, w + 2, w + 3 });
+                }
                 var all = r.sharedMaterials;
                 bool flip = mx.determinant < 0f;
                 for (int s = 0; s < src.subMeshCount && s < all.Length; s++)
@@ -627,7 +668,12 @@ namespace NeonRush
                     for (int i = 0; i < tri.Length; i += 3)
                     {
                         Vector3 a = pos[tri[i]], b = pos[tri[i + 1]], c = pos[tri[i + 2]];
-                        if (a.z < cut || b.z < cut || c.z < cut || a.y > maxY || b.y > maxY || c.y > maxY) continue;
+                        if ((a.z < cut && b.z < cut && c.z < cut) || a.y > maxY || b.y > maxY || c.y > maxY) continue;
+                        if (a.z < cut || b.z < cut || c.z < cut)
+                        {
+                            Clip(tri[i], tri[i + (flip ? 2 : 1)], tri[i + (flip ? 1 : 2)], outT);
+                            continue;
+                        }
                         for (int k = 0; k < 3; k++)
                         {
                             int q = tri[i + (flip && k > 0 ? 3 - k : k)];
@@ -662,6 +708,19 @@ namespace NeonRush
                 var go = Geo.Part(root, "HoodPart", mesh, mats[0], Vector3.zero, Quaternion.identity, Vector3.one);
                 go.GetComponent<MeshRenderer>().sharedMaterials = mats.ToArray();
             }
+            if (wallV.Count == 0) return;
+            var wall = new Mesh { name = "HoodWall", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            wall.SetVertices(wallV);
+            // нормали задаём сами: у двусторонней стенки они взаимно уничтожаются, и свет даёт белую вспышку
+            var wn = new Vector3[wallV.Count];
+            var wt = new Vector4[wallV.Count];
+            for (int i = 0; i < wn.Length; i++) { wn[i] = Vector3.back; wt[i] = new Vector4(1f, 0f, 0f, 1f); }
+            wall.normals = wn;
+            wall.tangents = wt;
+            wall.uv = new Vector2[wallV.Count];
+            wall.SetTriangles(wallT, 0);
+            wall.RecalculateBounds();
+            Geo.Part(root, "HoodWall", wall, NeonMaterials.I.tyre, Vector3.zero, Quaternion.identity, Vector3.one, false);
         }
 
         // ------------------------------------------------------------------

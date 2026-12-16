@@ -80,6 +80,9 @@ NEW_CARS = [
         paint=["Rx7_Kitso_1001_AlbedoTransparency"], glass=["Rx7_Kitso_1012_AlbedoTransparency"],
         lamps=True, wheel_objs=r"polySurface(450|815|911|1186)_", thin=[("obj:polySurface(450|815|911|1186)_", 0.4), ("obj:polySurface392_", 0.35),
         ("obj:polySurface295_", 0.3), ("obj:pCube2[456]_", 0.3)]),
+    car("PD_350Z", "0b6b898a28364c389b0ac82e9b476f1a", "Blue3D", "Nissan 350Z", "Z350", "NISSAN 350Z", 4.31,
+        paint=["black_paint"], glass=["windows"], head=["lights_front"], tail=["rear_lights"], wheels=["tire", "rims", "brakes"],
+        drop=["lights"], lenses=[(0.65, 0.717, 0.036)], flat=dict(black_paint=(0.93, 0.42, 0.04)), thin=[("rims", 0.55), ("rear_lights", 0.5), ("headlights", 0.6)]),
 ]
 
 JOBS = NEW_CARS + [
@@ -684,6 +687,27 @@ def add_lamps(body):
     return join([body] + parts, "Body")
 
 
+def add_lenses(body, lenses):
+    """Светящиеся линзы в фарах: круглые пластинки (x, z, радиус) с обеих сторон, по глубине фары."""
+    from mathutils.bvhtree import BVHTree
+    bvh = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+    y0, parts = world_bbox([body])[0].y - 1, []
+    for x, z, r in lenses:
+        for s in (-1, 1):
+            rim = [(s * x + math.cos(k * math.pi / 8) * r, z + math.sin(k * math.pi / 8) * r) for k in range(16)]
+            hits = sorted(h.y for h in (bvh.ray_cast(Vector((a, y0, b)), Vector((0, 1, 0)))[0] for a, b in rim) if h)
+            mid = bvh.ray_cast(Vector((s * x, y0, z)), Vector((0, 1, 0)))[0]  # лампа может торчать вперёд
+            y = min(hits[len(hits) // 2], mid.y if mid else 9) - 0.006
+            me = bpy.data.meshes.new("lens")
+            me.from_pydata([(a, y, b) for a, b in rim], [], [tuple(range(16))])
+            me.materials.append(nr_mat("NR_HeadLight", (1, 1, 0.9, 1)))
+            me.uv_layers.new(name="UVMap")
+            ob = bpy.data.objects.new("lens", me)
+            bpy.context.scene.collection.objects.link(ob)
+            parts.append(ob)
+    return join([body] + parts, "Body")
+
+
 def tag_wheels(job, objs):
     """Объекты, где есть и колесо, и кузов, режем по материалу; колёсные части помечаем."""
     wm = set(job["slots"].get("wheels", []))
@@ -781,6 +805,8 @@ def build_car(job, item, objs, yaw):
             bpy.context.view_layer.update()
         if job["slots"].get("lamps"):
             body = add_lamps(body)
+        if job["slots"].get("lenses"):
+            body = add_lenses(body, job["slots"]["lenses"])
     if job["cat"] == "player":
         livery_uv(body)
         log("  материалов: кузов %d" % len(body.data.materials), [m.name.split("__")[-1][:18] for m in body.data.materials])

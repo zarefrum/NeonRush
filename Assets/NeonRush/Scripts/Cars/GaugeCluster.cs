@@ -80,7 +80,7 @@ namespace NeonRush
     /// </summary>
     public class GaugeCluster : MonoBehaviour
     {
-        const float StartDeg = 135f, Sweep = 270f, MaxRpm = 9f, MaxKmh = 320f, R = 0.079f;
+        const float StartDeg = 135f, Sweep = 270f, MaxRpm = 9f, MaxKmh = 400f, R = 0.079f;
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         static readonly string[] Num = MakeNumbers(), Tenths = MakeTenths(), Times = MakeTimes();
 

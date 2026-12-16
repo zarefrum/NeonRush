@@ -93,8 +93,8 @@ namespace NeonRush
             var g = new GameObject("Text", typeof(RectTransform));
             g.transform.SetParent(transform, false);
             var t = g.AddComponent<Text>();
-            t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            t.fontStyle = FontStyle.BoldAndItalic;
+            t.font = UiFont.Get;
+            t.fontStyle = UiFont.Strong;
             t.fontSize = 24;
             t.alignment = a;
             t.text = s;

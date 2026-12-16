@@ -73,6 +73,7 @@ namespace NeonRush
             ("RX7FD", "MAZDA RX-7 FD", Rarity.Epic, 1.06f, 1.05f, 1.14f, 1.05f),
             ("SilviaS15", "SILVIA S15", Rarity.Epic, 1.06f, 1.08f, 1.10f, 1.04f),
             ("ImprezaSTi", "IMPREZA WRX STi", Rarity.Epic, 1.05f, 1.12f, 1.05f, 1.18f),
+            ("Z350", "NISSAN 350Z", Rarity.Epic, 1.07f, 1.07f, 1.10f, 1.08f),
             ("DeltaEvo", "DELTA INTEGRALE", Rarity.Epic, 1.04f, 1.14f, 1.08f, 1.10f),
             ("SkylineR34", "SKYLINE R34 GT-R", Rarity.Legendary, 1.10f, 1.22f, 1.10f, 1.12f),
             ("NSX", "HONDA NSX", Rarity.Legendary, 1.11f, 1.12f, 1.20f, 1.14f),

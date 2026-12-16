@@ -52,7 +52,7 @@ namespace NeonRush
         void Awake()
         {
             I = this;
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = UiFont.Get;
             var w = new Texture2D(4, 4);
             var px = new Color32[16];
             for (int i = 0; i < 16; i++) px[i] = new Color32(255, 255, 255, 255);
@@ -224,7 +224,7 @@ namespace NeonRush
             if (gm == null || p == null || sc == null) return;
             float dt = Time.unscaledDeltaTime;
             UpdateTrack();
-            if (!_nickOpen && GameInput.UiLock && Time.frameCount > _lockFrame) GameInput.UiLock = false;
+            if (!_nickOpen && !PromoConsole.Busy && GameInput.UiLock && Time.frameCount > _lockFrame) GameInput.UiLock = false;
 
             switch (gm.State)
             {
@@ -510,7 +510,7 @@ namespace NeonRush
             var t = go.AddComponent<Text>();
             t.font = _font;
             t.fontSize = fontSize;
-            t.fontStyle = boldItalic ? FontStyle.BoldAndItalic : FontStyle.Normal;
+            t.fontStyle = boldItalic ? UiFont.Strong : FontStyle.Normal;
             t.alignment = align;
             t.color = color;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;

@@ -19,7 +19,7 @@ namespace NeonRush
         public Volume volume;
         public float baseFov = 60f;
         public float maxFov = 75f;
-        public float nitroFovBonus = 7f;
+        public float nitroFovBonus = 13f;
 
         public Mode CurrentMode { get; private set; } = Mode.Chase;
 
@@ -78,6 +78,16 @@ namespace NeonRush
 
         public void Set(Mode m) => CurrentMode = m;
 
+        /// <summary>Включили нитро: толчок назад и тряска.</summary>
+        public void NitroKick()
+        {
+            _kick = 1f;
+            _hitVel += new Vector3(0f, 0.1f, -0.7f);
+            Shake(0.35f);
+        }
+
+        float _kick;
+
         public void Shake(float amount) => _shake = Mathf.Max(_shake, amount);
 
         void LateUpdate()
@@ -109,9 +119,10 @@ namespace NeonRush
                 _prevSpeed = p.SpeedMs;
             }
 
+            _kick = Mathf.MoveTowards(_kick, 0f, dt * 2.2f);
             Vector3 car = p.transform.position;
             float speedN = Mathf.InverseLerp(60f, 300f, p.SpeedKmh);
-            float targetFov = Mathf.Lerp(baseFov, maxFov, speedN) + (p.NitroActive ? nitroFovBonus : 0f);
+            float targetFov = Mathf.Lerp(baseFov, maxFov, speedN) + (p.NitroActive ? nitroFovBonus : 0f) + _kick * 8f;
 
             switch (state)
             {
@@ -174,9 +185,9 @@ namespace NeonRush
                         _lookRoll = Mathf.Lerp(_lookRoll, Mathf.Clamp(Mathf.DeltaAngle(0f, br.eulerAngles.z) * 0.4f, -1.5f, 1.5f), 1f - Mathf.Exp(-9f * dt));
                         _lookPitch = Mathf.Lerp(_lookPitch, _accel < -8f ? 1.1f : 0f, 1f - Mathf.Exp(-6f * dt));
                         transform.rotation = Quaternion.Euler(3.5f + Mathf.DeltaAngle(0f, br.eulerAngles.x) * 0.6f + _lookPitch + _hit.z * 60f, br.eulerAngles.y + _lookYaw, _lookRoll - _hit.x * 40f);
-                        targetFov = Mathf.Lerp(68f, 78f, speedN) + (p.NitroActive ? 4f : 0f);
+                        targetFov = Mathf.Lerp(68f, 78f, speedN) + (p.NitroActive ? 7f : 0f) + _kick * 3f;
                         _shake = Mathf.Min(_shake, 0.02f);
-                        if (state == GameState.Racing && p.SpeedKmh > 180f) _shake = Mathf.Max(_shake, 0.004f + (p.SpeedKmh - 180f) / 110f * 0.006f);
+                        if (state == GameState.Racing && p.SpeedKmh > 180f) _shake = Mathf.Max(_shake, 0.004f + Mathf.Min(1.2f, (p.SpeedKmh - 180f) / 110f) * 0.006f);
                         break;
                     }
                     Vector3 offset, lookAhead;
@@ -191,7 +202,7 @@ namespace NeonRush
                             lookAhead = new Vector3(0, 1.0f, 25f);
                             break;
                         default:
-                            offset = new Vector3(0, 1.95f, -6.3f - speedN * 1.2f - (p.NitroActive ? 0.8f : 0f));
+                            offset = new Vector3(0, 1.95f, -6.3f - speedN * 1.2f - (p.NitroActive ? 0.5f : 0f) - _kick * 0.7f);
                             lookAhead = new Vector3(0, 1.15f, 8f);
                             break;
                     }
@@ -203,7 +214,7 @@ namespace NeonRush
                     transform.rotation *= Quaternion.Euler(0, 0, -p.LateralVelocity * 0.16f);
 
                     if (state == GameState.Racing && p.SpeedKmh > 180f)
-                        _shake = Mathf.Max(_shake, (p.SpeedKmh - 180f) / 140f * 0.06f);
+                        _shake = Mathf.Max(_shake, Mathf.Min(1.2f, (p.SpeedKmh - 180f) / 140f) * 0.06f);
                     break;
                 }
             }
@@ -222,15 +233,15 @@ namespace NeonRush
             // пост-эффекты
             if (_ca != null)
             {
-                float target = p.NitroActive ? 0.75f : 0.06f + speedN * 0.15f;
+                float target = p.NitroActive ? 0.32f : 0.06f + speedN * 0.15f;
                 _ca.intensity.value = Mathf.Lerp(_ca.intensity.value, target, 1f - Mathf.Exp(-6f * dt));
             }
             if (_mb != null && inside) _mb.intensity.value = 0f; // иначе смазывается торпедо
             else if (_mb != null)
-                _mb.intensity.value = state == GameState.Racing ? Mathf.Lerp(0.05f, 0.45f, speedN) + (p.NitroActive ? 0.2f : 0f) : 0.05f;
+                _mb.intensity.value = state == GameState.Racing ? Mathf.Lerp(0.05f, 0.45f, speedN) * Mathf.Min(1f, 200f / Mathf.Max(1f, p.SpeedKmh)) * (p.NitroActive ? 0.3f : 1f) : 0.05f; // на нитро смаз почти убран: видно огонь и машину
             if (_ld != null)
             {
-                float target = p.NitroActive ? -0.18f : 0f;
+                float target = p.NitroActive ? -0.2f : 0f;
                 _ld.intensity.value = Mathf.Lerp(_ld.intensity.value, target, 1f - Mathf.Exp(-5f * dt));
             }
         }

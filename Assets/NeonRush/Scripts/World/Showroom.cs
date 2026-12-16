@@ -305,10 +305,10 @@ namespace NeonRush
             var tg = new GameObject("Text", typeof(RectTransform));
             tg.transform.SetParent(go.transform, false);
             var t = tg.AddComponent<Text>();
-            t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            t.font = UiFont.Get;
             t.text = text;
             t.fontSize = 100;
-            t.fontStyle = FontStyle.BoldAndItalic;
+            t.fontStyle = UiFont.Strong;
             t.alignment = TextAnchor.MiddleCenter;
             t.color = c;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;

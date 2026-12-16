@@ -53,7 +53,7 @@ def dial(name, vmax, major, minor, label_every, div, unit, red=None, sub=None, h
     save(im.resize((1024, 1024), Image.LANCZOS), name)
 
 dial("dial_tach", 9, 1, .25, 1, 1, "об/мин ×1000", red=7.5)
-dial("dial_speed", 320, 20, 10, 40, 1, "км/ч")
+dial("dial_speed", 400, 50, 10, 50, 1, "км/ч")
 dial("hud_face", 9, 1, .25, 1, 1, "", red=7.5, sub="×1000 об/мин", hud=True)
 
 # металлическое кольцо для углового прибора

@@ -30,6 +30,7 @@ namespace NeonRush
         public List<string> paints = new List<string>();      // выбранная краска: «машина:номер»
         public List<string> ownedPaints = new List<string>(); // купленные краски: «машина:номер»
         public List<string> setBonus = new List<string>();    // за какие собранные редкости бонус уже выдан
+        public List<string> promo = new List<string>();       // отпечатки уже введённых промокодов
         public string questDay = "";
         public int[] questProgress = new int[3];
         public bool[] questPaid = new bool[3];
@@ -78,6 +79,7 @@ namespace NeonRush
                 if (d.owned == null) d.owned = new List<string>();
                 if (d.paints == null) d.paints = new List<string>();
                 if (d.ownedPaints == null) d.ownedPaints = new List<string>();
+                if (d.promo == null) d.promo = new List<string>();
                 if (d.setBonus == null) d.setBonus = new List<string>();
                 if (d.questProgress == null || d.questProgress.Length != 3) d.questProgress = new int[3];
                 if (d.questPaid == null || d.questPaid.Length != 3) d.questPaid = new bool[3];

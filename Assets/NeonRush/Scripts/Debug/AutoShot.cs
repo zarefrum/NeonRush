@@ -89,6 +89,67 @@ namespace NeonRush
         }
 
         bool _ram;
+        int _forceNitro = -1;
+
+        /// <summary>-nitro: пустая дорога, снимки включения, работы и выключения, максимум скорости и время полного бака.</summary>
+        IEnumerator NitroTest()
+        {
+            var p = PlayerCarController.I;
+            int keep = TrafficSpawner.I.maxCount;
+            TrafficSpawner.I.maxCount = 0;
+            _forceNitro = 0;
+            while (GameManager.I.State != GameState.Racing || p.SpeedKmh < p.TopSpeedKmh * 0.85f) yield return null;
+            p.AddNitro(1f);
+            float v0 = p.SpeedKmh, t0 = Time.time, peak = 0f, tPeak = 0f;
+            _forceNitro = 1;
+            yield return new WaitForSeconds(0.06f);
+            yield return Shot("n1_on");
+            yield return new WaitForSeconds(0.08f);
+            yield return Shot("n2_ring");
+            bool a = false, b = false, c = false;
+            var cam = CameraFollow.I;
+            while (p.NitroActive)
+            {
+                if (p.SpeedKmh > peak + 0.5f) // запоминаем, когда скорость перестала расти
+                    { peak = p.SpeedKmh; tPeak = Time.time - t0; }
+                float t = Time.time - t0;
+                if (!a && t > 2.5f) { a = true; yield return Shot("n3_work"); }
+                if (!b && t > 4f)
+                {
+                    // крупный план: камера рядом с трубами
+                    b = true;
+                    cam.enabled = false;
+                    for (int s = 0; s < 2; s++)
+                    {
+                        for (int f = 0; f < 4; f++) { Close(cam.transform, p, s); yield return null; }
+                        StartCoroutine(Shot("n4_close" + s));
+                        for (int f = 0; f < 4; f++) { Close(cam.transform, p, s); yield return null; }
+                    }
+                    cam.enabled = true;
+                }
+                if (!c && t > 6f)
+                {
+                    c = true;
+                    var m = cam.CurrentMode;
+                    cam.Set(CameraFollow.Mode.Cockpit);
+                    yield return new WaitForSeconds(0.5f);
+                    yield return Shot("n5_cabin");
+                    cam.Set(m);
+                }
+                yield return null;
+            }
+            Log($"ИТОГ нитро {p.CarName}: {v0:0} -> {peak:0} км/ч за {tPeak:0.0} с, полный бак {Time.time - t0:0.0} с, обороты {p.Rpm:0.0}, дороги впереди хватает");
+            yield return Shot("n6_off");
+            _forceNitro = -1;
+            TrafficSpawner.I.maxCount = keep;
+        }
+
+        static void Close(Transform cam, PlayerCarController p, int side)
+        {
+            Vector3 at = p.transform.position + new Vector3(0f, 0.45f, -p.Size.length / 2f - 0.5f);
+            cam.position = at + (side == 0 ? new Vector3(2.1f, 0.65f, -2.1f) : new Vector3(0.2f, 0.75f, -3.2f));
+            cam.LookAt(at);
+        }
         static bool Has(string key) => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), key) >= 0;
 
 #if ENABLE_INPUT_SYSTEM
@@ -114,6 +175,39 @@ namespace NeonRush
             InputSystem.QueueStateEvent(m, new UnityEngine.InputSystem.LowLevel.MouseState { position = at });
             yield return null;
             yield return null;
+        }
+
+        /// <summary>Промокод: клавиша Ё, неверный код, верный (и русской раскладкой), повтор, закрытие. Код — в ключе, в исходниках его нет.</summary>
+        IEnumerator PromoTest(string code)
+        {
+            GameInput.Auto = null;
+            Application.runInBackground = true;
+            foreach (var dev in new List<InputDevice>(InputSystem.devices))
+                if (dev is Keyboard || dev is Mouse) InputSystem.DisableDevice(dev);
+            InputSystem.AddDevice<Keyboard>().MakeCurrent();
+            InputSystem.AddDevice<Mouse>().MakeCurrent();
+            while (CarThumbs.Left > 0) yield return null;
+            yield return Shot("p0_menu");
+            yield return Press(Key.Backquote);
+            Log($"Ё: консоль открыта={PromoConsole.Busy}, монет {SaveSystem.Data.credits}");
+            const string en = "qwertyuiopasdfghjklzxcvbnm", ru = "йцукенгшщзфывапролдячсмить";
+            string rus = "";
+            foreach (char c in code) { int i = en.IndexOf(char.ToLowerInvariant(c)); rus += i >= 0 ? ru[i] : c; }
+            foreach (string s in new[] { "qwe123", rus, code })
+            {
+                foreach (char c in s) InputSystem.QueueTextEvent(Keyboard.current, c);
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Press(Key.Enter);
+                string last = PromoConsole.I.Last;
+                Log($"промокод: «{last.Substring(last.IndexOf('—') + 1).Trim()}» монет {SaveSystem.Data.credits}");
+            }
+            yield return Shot("p1_console");
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(1.2f);
+            Log($"Esc: консоль открыта={PromoConsole.Busy}, экран {MenuUI.I.Current}, клавиатура занята={GameInput.UiLock}");
+            yield return Shot("p2_after");
+            SaveSystem.Load();
+            Log($"после перечитывания файла: монет {SaveSystem.Data.credits}, кодов {SaveSystem.Data.promo.Count}");
         }
 
         /// <summary>-keys: настоящие нажатия клавиш в меню и в заезде.</summary>
@@ -372,7 +466,7 @@ namespace NeonRush
         {
             var p = PlayerCarController.I;
             while (GameManager.I.State != GameState.Racing) yield return null;
-            foreach (float v in new[] { 30f, 120f, 280f })
+            foreach (float v in new[] { 30f, 120f, 280f, 340f })
             {
                 float t0 = Time.time;
                 while (p.SpeedKmh < v && Time.time - t0 < 45f) yield return null;
@@ -488,6 +582,12 @@ namespace NeonRush
             }
 
 #if ENABLE_INPUT_SYSTEM
+            if (Has("-promo"))
+            {
+                yield return PromoTest(Arg("-promo", ""));
+                Application.Quit();
+                yield break;
+            }
             if (Has("-keys"))
             {
                 yield return Keys();
@@ -499,6 +599,7 @@ namespace NeonRush
             GameManager.I.StartRace();
             if (Has("-feel")) StartCoroutine(Feel());
             if (Has("-dash")) StartCoroutine(Dash());
+            if (Has("-nitro")) StartCoroutine(NitroTest());
             yield return new WaitForSecondsRealtime(1.2f);
             yield return Shot("2_countdown");
 
@@ -604,7 +705,7 @@ namespace NeonRush
                 auto.nitro = false;
                 return;
             }
-            auto.nitro = p.Nitro > 0.6f || p.NitroActive && p.Nitro > 0.1f;
+            auto.nitro = _forceNitro >= 0 ? _forceNitro == 1 : p.Nitro > 0.6f || p.NitroActive && p.Nitro > 0.1f;
 
             float best = -1f;
             int bestLane = _targetLane;

@@ -178,6 +178,8 @@ namespace NeonRush.EditorTools
                     }
                 }
             }
+            credits.AppendLine();
+            credits.AppendLine("Шрифт Russo One — Jovanny Lemonad — https://fonts.google.com/specimen/Russo+One — SIL Open Font License 1.1 (текст: RussoOne-OFL.txt)");
             lib.credits = credits.ToString();
 
             string libPath = Gen + "/ModelLibrary.asset";

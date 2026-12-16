@@ -7,7 +7,8 @@ namespace NeonRush
     {
         public static SoundFx I { get; private set; }
         const int Rate = 44100;
-        AudioSource _engine, _wind, _hits, _tyres;
+        AudioSource _engine, _wind, _hits, _tyres, _nitro;
+        AudioClip _nitroGo, _nitroPop;
         AudioClip _hit, _click, _thud, _tick, _slam;
         readonly AudioClip[] _fanfare = new AudioClip[3];
         AudioSource _ui;
@@ -131,6 +132,47 @@ namespace NeonRush
                 _fanfare[q] = Clip("fanfare" + q, f);
             }
 
+            // нитро, звук работы: шипение газа и низкий рваный гул
+            var jet = new float[Rate * 2];
+            float j1 = 0f, j2 = 0f, j3 = 0f;
+            for (int i = 0; i < jet.Length; i++)
+            {
+                float t = i / (float)Rate, w = (float)rnd.NextDouble() * 2f - 1f;
+                j1 += (w - j1) * 0.5f;                 // шипение: верх без самого низа
+                j2 += (j1 - j2) * 0.12f;
+                j3 += (w - j3) * 0.02f;                // гул
+                float edge = Mathf.Min(1f, Mathf.Min(i, jet.Length - 1 - i) / 1500f);
+                float s = (j1 - j2) * 0.55f + j3 * 3.2f * (0.75f + 0.25f * Mathf.Sin(2f * Mathf.PI * 31f * t))
+                          + Mathf.Sin(2f * Mathf.PI * 62f * t) * 0.16f;
+                jet[i] = (float)System.Math.Tanh(s) * (0.5f + 0.5f * edge);
+            }
+            _nitro = Loop(jet, "nitro");
+
+            // включение: хлопок и нарастающий свист
+            var go1 = new float[Rate * 9 / 10];
+            float g1 = 0f, g2 = 0f;
+            for (int i = 0; i < go1.Length; i++)
+            {
+                float t = i / (float)Rate, w = (float)rnd.NextDouble() * 2f - 1f;
+                g1 += (w - g1) * Mathf.Lerp(0.08f, 0.6f, Mathf.Clamp01(t / 0.25f));
+                g2 += (g1 - g2) * 0.05f;
+                go1[i] = (float)System.Math.Tanh(Mathf.Sin(2f * Mathf.PI * (78f - 45f * t) * t) * Mathf.Exp(-t * 8f) * 1.3f
+                    + (g1 - g2) * 1.5f * Mathf.Min(1f, t * 60f) * Mathf.Exp(-t * 4.2f)) * 0.85f * Mathf.Min(1f, (go1.Length - i) / 2000f);
+            }
+            _nitroGo = Clip("nitroGo", go1);
+
+            // выключение: два быстрых хлопка в трубе
+            var pop = new float[Rate / 2];
+            float p1 = 0f;
+            for (int i = 0; i < pop.Length; i++)
+            {
+                float t = i / (float)Rate, u = t - 0.085f;
+                p1 += ((float)rnd.NextDouble() * 2f - 1f - p1) * 0.3f;
+                float env = Mathf.Exp(-t * 45f) + (u > 0f ? Mathf.Exp(-u * 38f) * 0.8f : 0f);
+                pop[i] = (float)System.Math.Tanh((p1 * 3f + Mathf.Sin(2f * Mathf.PI * 105f * t) * 0.8f) * env) * 0.8f;
+            }
+            _nitroPop = Clip("nitroPop", pop);
+
             // визг шин: узкая полоса шума вокруг 1 кГц плюс дрожащий тон
             var tyre = new float[Rate];
             float b1 = 0f, b2 = 0f, ph = 0f;
@@ -177,6 +219,9 @@ namespace NeonRush
 
         static void Shot(AudioSource s, AudioClip c, float v) => s.PlayOneShot(c, Mathf.Min(1f, v * GameVolume.Sfx));
 
+        public void NitroStart() => Shot(_hits, _nitroGo, 0.75f - 0.2f * _inside);
+        public void NitroStop() => Shot(_hits, _nitroPop, 0.6f - 0.15f * _inside);
+
         public void Tick() => Shot(_ui, _tick, 0.5f);
         public void Ui(float power) => Shot(_ui, _tick, 0.28f * power);
         public void Slam() => Shot(_ui, _slam, 0.8f);
@@ -205,6 +250,7 @@ namespace NeonRush
                 _engine.volume = Mathf.MoveTowards(_engine.volume, 0f, k);
                 _wind.volume = Mathf.MoveTowards(_wind.volume, 0f, k);
                 _tyres.volume = Mathf.MoveTowards(_tyres.volume, 0f, k);
+                _nitro.volume = Mathf.MoveTowards(_nitro.volume, 0f, k);
                 return;
             }
             float kmh = p.SpeedKmh;
@@ -217,6 +263,8 @@ namespace NeonRush
                 _hits.pitch = Random.Range(0.95f, 1.05f);
                 if (gm.State == GameState.Racing) Shot(_hits, _click, 0.12f + 0.38f * _inside);
             }
+            _nitro.volume = Mathf.MoveTowards(_nitro.volume, p.NitroActive ? 0.3f * GameVolume.Sfx : 0f, Time.unscaledDeltaTime * 2.2f);
+            _nitro.pitch = Mathf.Lerp(0.85f, 1.2f, Mathf.InverseLerp(120f, 360f, kmh));
             // визг: тормоз в пол или резкая перекладка на скорости
             float squeal = Mathf.Max(GameInput.Brake > 0.5f && kmh > 12f ? Mathf.Clamp01(kmh / 90f) : 0f, Mathf.InverseLerp(10.5f, 14f, Mathf.Abs(p.LateralVelocity)) * 0.45f);
             if (gm.State != GameState.Racing) squeal = 0f;

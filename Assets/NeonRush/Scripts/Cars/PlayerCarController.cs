@@ -28,13 +28,17 @@ namespace NeonRush
         public float steerGrip = 22f;
 
         [Header("Нитро")]
-        public float nitroBoost = 0.3f;     // +30% к максимальной скорости
-        public float nitroDrainPerSec = 0.22f;
+        public float nitroBoost = 0.6f;     // +60% к максимальной скорости
+        [Tooltip("Во сколько раз нитро разгоняет сильнее обычного газа")]
+        public float nitroAccel = 2.6f;
+        public float nitroDrainPerSec = 0.1f; // полный бак — 10 секунд
 
         public float SpeedMs { get; private set; }
         public float SpeedKmh => SpeedMs * RoadConfig.MsToKmh;
         public float MaxReachedKmh { get; private set; }
-        public float Nitro { get; private set; } = 0.35f;
+        public float Nitro { get; private set; } = 0.6f;
+        /// <summary>На сколько секунд хватит нитро.</summary>
+        public float NitroSeconds => Nitro / nitroDrainPerSec;
         public bool NitroActive { get; private set; }
         public double Distance { get; private set; }
         bool _clean = true;
@@ -71,7 +75,7 @@ namespace NeonRush
         public float LastHit { get; private set; } = -99f;
 
         static readonly float[] GearLo = { 0f, 40f, 75f, 115f, 160f, 210f };
-        static readonly float[] GearHi = { 40f, 75f, 115f, 160f, 210f, 300f };
+        static readonly float[] GearHi = { 40f, 75f, 115f, 160f, 210f, 390f };
 
         void UpdateRpm(GameState state, float dt)
         {
@@ -117,6 +121,9 @@ namespace NeonRush
             }
         }
 
+        /// <summary>Огонь и остальные эффекты нитро.</summary>
+        public NitroFx Fx { get; private set; }
+
         /// <summary>Салон (вид от первого лица).</summary>
         public Cockpit Cockpit { get; private set; }
         float _speedFactor = 1f, _accelFactor = 1f, _gripFactor = 1f, _brakeFactor = 1f;
@@ -146,7 +153,7 @@ namespace NeonRush
             _car.name = "PlayerCar";
             _car.transform.SetParent(transform, false);
             _vis = _car.GetComponent<CarVisual>();
-            CarBuilder.AddFlames(_vis);
+            Fx = NitroFx.Attach(_vis, gc != null ? gc.model.id : "");
             if (!Modes.Day) AddCarLights(_car.transform);
             Cockpit = Cockpit.Create(_vis, gc != null ? gc.model.id : "");
         }
@@ -272,7 +279,7 @@ namespace NeonRush
             if (NitroActive)
             {
                 // раньше нитро разгоняло выше предела
-                if (v < vMax) v = Mathf.Min(vMax, v + acceleration * _accelFactor * 1.5f * dt);
+                if (v < vMax) v = Mathf.Min(vMax, v + acceleration * _accelFactor * nitroAccel * dt);
             }
             else if (throttle > 0.01f)
             {
@@ -384,23 +391,6 @@ namespace NeonRush
             _vis.SpinWheels(SpeedMs);
             var gs = GameManager.I != null ? GameManager.I.State : GameState.Racing;
             _vis.SetBrake(gs == GameState.Racing ? Mathf.Clamp01(GameInput.Brake * 1.5f) : gs == GameState.Countdown ? 1f : 0f);
-
-            // огонь нитро
-            if (_vis.flames != null)
-            {
-                foreach (var f in _vis.flames)
-                {
-                    f.gameObject.SetActive(NitroActive);
-                    if (NitroActive)
-                    {
-                        float len = 0.7f + Mathf.PerlinNoise(Time.time * 25f, f.localPosition.x * 10f) * 0.9f;
-                        f.localScale = new Vector3(0.22f, 0.22f, len);
-                        var p = f.localPosition;
-                        p.z = -Size.length / 2f - len * 0.4f;
-                        f.localPosition = p;
-                    }
-                }
-            }
         }
     }
 }

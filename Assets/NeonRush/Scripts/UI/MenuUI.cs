@@ -90,7 +90,7 @@ namespace NeonRush
         void Awake()
         {
             I = this;
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _font = UiFont.Get;
             var w = new Texture2D(4, 4);
             var px = new Color32[16];
             for (int i = 0; i < 16; i++) px[i] = new Color32(255, 255, 255, 255);
@@ -146,6 +146,9 @@ namespace NeonRush
             _car = Garage.Current;
             if (_active) Go(Current);
         }
+
+        /// <summary>Перерисовать экран как есть: изменились монеты.</summary>
+        public void Redraw() { if (_active && !Opening) Rebuild(); }
 
         // ------------------------------------------------------------------ переходы и действия
 
@@ -403,6 +406,7 @@ namespace NeonRush
             o.effectDistance = new Vector2(2, -2);
             Txt(_root, "ЕДЬ БЫСТРО.  ОБГОНЯЙ ВПРИТЫК.  НЕ ВРЕЖЬСЯ.", -530, 258, 800, 24, Cyan, TextAnchor.MiddleLeft);
 
+            Button("promo", -480, 484, 220, 54, "ПРОМОКОД", 24, PromoConsole.Open, Gold);
             Button("play", -690, 152, 470, 100, "ИГРАТЬ", 54, () => GameManager.I.StartRace(), Pink, true, true);
             Button("garage", -690, 56, 470, 70, "ГАРАЖ", 34, () => Go(Screen.Garage), Purple);
             Button("shop", -690, -24, 470, 70, "МАГАЗИН", 34, () => Go(Screen.Shop), Purple);
@@ -443,9 +447,9 @@ namespace NeonRush
                 Txt(_root, _car.name, 150, -318, 900, 46, Color.white, TextAnchor.MiddleCenter);
                 Txt(_root, Garage.NameOf(_car.rarity), 150, -362, 900, 22, Garage.ColorOf(_car.rarity), TextAnchor.MiddleCenter);
             }
-            Txt(_root, "ENTER — старт     W S — режим     A D — машина     E — карта     T — ник     K — кейсы     N B V — музыка     − + — чувствительность руля     Q — выход", 0, -436, 1880, 21, Dim, TextAnchor.MiddleCenter, false);
+            Txt(_root, "ENTER — старт     W S — режим     A D — машина     E — карта     T — ник     K — кейсы     Ё — промокод     N B V — музыка     − + — чувствительность руля     Q — выход", 0, -436, 1880, 21, Dim, TextAnchor.MiddleCenter, false);
             Txt(_root, "В заезде:  W — газ   S — тормоз   A D — руль   SHIFT — нитро   C — камера   X — назад   Z — зеркала   ESC — пауза        Геймпад:  триггеры, левый стик, A — нитро, Y — камера", 0, -468, 1880, 19, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, false);
-            Txt(_root, "3D-модели: Sketchfab, CC BY 4.0 — VuckyZ, vecarz, Daniel Zhabotinsky, Comrade1280, Lexyc16, Socksthecat, MACULTARTS, begemot.988888, Kitso_3d, 99.Miles, KMB3D, YadroGames (полный список — CREDITS.txt)", 0, -512, 1900, 16, new Color(1, 1, 1, 0.34f), TextAnchor.MiddleCenter, false);
+            Txt(_root, "3D-модели: Sketchfab, CC BY 4.0 — VuckyZ, vecarz, Daniel Zhabotinsky, Comrade1280, Lexyc16, Socksthecat, MACULTARTS, begemot.988888, Kitso_3d, Blue3D, 99.Miles, KMB3D, YadroGames; шрифт Russo One (OFL) (полный список — CREDITS.txt)", 0, -512, 1900, 16, new Color(1, 1, 1, 0.34f), TextAnchor.MiddleCenter, false).fontSize = 14;
         }
 
         void Mode(int dir)
@@ -538,7 +542,7 @@ namespace NeonRush
             else Button("main", 690, -128, 430, 66, "ВЫБРАТЬ", 30, Choose, Pink, true, true);
             Button("cabin", 580, -206, 210, 58, "САЛОН", 22, () => { Showroom.I.SetInside(true); Rebuild(); }, Cyan);
             Button("drive", 800, -206, 210, 58, "ПРОКАТИТЬСЯ", 22, Drive, Cyan);
-            Txt(_root, "«Салон» — посмотреть изнутри, «Прокатиться» — 30 секунд", 690, -250, 450, 16, Dim, TextAnchor.MiddleCenter, false);
+            Fit(Txt(_root, "«Салон» — посмотреть изнутри, «Прокатиться» — 30 секунд", 690, -250, 450, 16, Dim, TextAnchor.MiddleCenter, false), 420);
             Txt(_root, "мышью крути машину, колёсико — ближе или дальше", -160, -312, 900, 18, Dim, TextAnchor.MiddleCenter, false);
         }
 
@@ -764,7 +768,7 @@ namespace NeonRush
             var t = go.AddComponent<Text>();
             t.font = _font;
             t.fontSize = size;
-            t.fontStyle = bold ? FontStyle.BoldAndItalic : FontStyle.Normal;
+            t.fontStyle = bold ? UiFont.Strong : FontStyle.Normal;
             t.alignment = a;
             t.color = c;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -781,6 +785,13 @@ namespace NeonRush
             sh.effectColor = new Color(0, 0, 0, 0.6f);
             sh.effectDistance = new Vector2(1.5f, -1.5f);
             return t;
+        }
+
+        /// <summary>Уменьшить надпись, чтобы она поместилась в ширину.</summary>
+        static void Fit(Text t, float w)
+        {
+            float need = t.preferredWidth;
+            if (need > w) t.fontSize = Mathf.Max(11, Mathf.FloorToInt(t.fontSize * w / need));
         }
 
         void Wrapped(string s, float x, float y, float w, int size)
@@ -928,6 +939,7 @@ namespace NeonRush
                 if (rs.sqrMagnitude > 0.04f) Showroom.I?.Drag(rs * dt * 620f);
             }
 
+            if (Key1(Key.Backquote)) { PromoConsole.Open(); return; }
             if (submit) { Press(_focus); return; }
             if (back) { Back(); return; }
 

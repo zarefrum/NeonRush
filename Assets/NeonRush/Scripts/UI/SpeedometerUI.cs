@@ -24,6 +24,8 @@ namespace NeonRush
         RectTransform _needle, _needleGlowRT;
         Text _speed, _gear, _unit;
         Image[] _nitroSeg;
+        Text _nitroLabel;
+        int _nitroShown = -1;
         Image _gearBox;
         Image _needleShadow;
         float _rpm, _rpmVel, _gearFlash;
@@ -90,7 +92,7 @@ namespace NeonRush
             // передача — над осью, под стрелкой
             _gearBox = Img(t, "GearBox", RoundRect(64, 80, 12), new Vector2(0f, S * 0.125f), new Vector2(46, 54) * k, Yellow);
             _gear = Label(_gearBox.transform, font, "Gear", Vector2.zero, new Vector2(46, 54) * k, Mathf.RoundToInt(40 * k), new Color(0.05f, 0.04f, 0.06f));
-            _gear.fontStyle = FontStyle.BoldAndItalic;
+            _gear.fontStyle = UiFont.Strong;
             _needleShadow = Img(t, "NeedleShadow", needleTex0, new Vector2(4f, -5f) * k, new Vector2(22 * k, S * 0.45f), new Color(0, 0, 0, 0.5f));
             _needleShadow.rectTransform.pivot = new Vector2(0.5f, 0.06f);
 
@@ -107,7 +109,7 @@ namespace NeonRush
 
             // скорость
             _speed = Label(t, font, "Speed", new Vector2(-2 * k, -S * 0.165f), new Vector2(240, 96) * k, Mathf.RoundToInt(72 * k), Color.white);
-            _speed.fontStyle = FontStyle.BoldAndItalic;
+            _speed.fontStyle = UiFont.Strong;
             _speed.alignment = TextAnchor.MiddleCenter;
             _speed.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             var sh = _speed.gameObject.AddComponent<Shadow>();
@@ -115,7 +117,7 @@ namespace NeonRush
             sh.effectDistance = new Vector2(3, -3);
             _unit = Label(t, font, "Unit", new Vector2(0f, -S * 0.275f), new Vector2(120, 30) * k, Mathf.RoundToInt(22 * k), new Color(1, 1, 1, 0.75f));
             _unit.text = "КМ/Ч";
-            _unit.fontStyle = FontStyle.BoldAndItalic;
+            _unit.fontStyle = UiFont.Strong;
 
             if (m.hudFace != null)
             {
@@ -125,8 +127,8 @@ namespace NeonRush
 
             // нитро — 12 сегментов по дуге снизу
             var nl = Label(t, font, "NitroLabel", new Vector2(0, -S * 0.385f), new Vector2(160, 26) * k, Mathf.RoundToInt(18 * k), new Color(0.6f, 0.75f, 1f, 0.85f));
-            nl.text = "NITRO";
-            nl.fontStyle = FontStyle.BoldAndItalic;
+            _nitroLabel = nl;
+            nl.fontStyle = UiFont.Strong;
             _nitroSeg = new Image[12];
             for (int i = 0; i < _nitroSeg.Length; i++)
             {
@@ -175,6 +177,12 @@ namespace NeonRush
             _gearBox.color = Color.Lerp(Yellow, Color.white, _gearFlash * 0.6f);
 
             float n = p.Nitro;
+            int tenths = Mathf.CeilToInt(p.NitroSeconds * 10f);
+            if (tenths != _nitroShown)
+            {
+                _nitroShown = tenths;
+                _nitroLabel.text = $"НИТРО {tenths / 10},{tenths % 10} с";
+            }
             for (int i = 0; i < _nitroSeg.Length; i++)
             {
                 float segFill = Mathf.Clamp01(n * _nitroSeg.Length - i);
@@ -379,7 +387,7 @@ namespace NeonRush
             var t = go.AddComponent<Text>();
             t.font = font;
             t.fontSize = fontSize;
-            t.fontStyle = FontStyle.BoldAndItalic;
+            t.fontStyle = UiFont.Strong;
             t.alignment = TextAnchor.MiddleCenter;
             t.color = color;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;

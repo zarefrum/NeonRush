@@ -157,6 +157,8 @@ namespace NeonRush.EditorTools
                 Debug.Log("Neon Rush: игра собрана → " + exe);
                 string credits = Path.Combine(projectDir, "CREDITS.txt");
                 if (File.Exists(credits)) File.Copy(credits, Path.Combine(outDir, "CREDITS.txt"), true);
+                string ofl = Path.Combine(Application.dataPath, "NeonRush/Resources/Fonts/RussoOne-OFL.txt"); // лицензия требует прикладывать её к шрифту
+                if (File.Exists(ofl)) File.Copy(ofl, Path.Combine(outDir, "RussoOne-OFL.txt"), true);
                 return exe;
             }
             Debug.LogError("Neon Rush: сборка не удалась: " + report.summary.result);

@@ -186,22 +186,6 @@ namespace NeonRush
             return root;
         }
 
-        /// <summary>Синие языки пламени из выхлопа (для нитро). Изначально скрыты.</summary>
-        public static void AddFlames(CarVisual vis)
-        {
-            var m = NeonMaterials.I;
-            var list = new System.Collections.Generic.List<Transform>();
-            foreach (float x in new[] { -0.45f, 0.45f })
-            {
-                var f = Geo.Part(vis.body, "Flame", Geo.Sphere, m.flameBlue,
-                    new Vector3(x, 0.38f, -vis.size.length / 2f - 0.35f), Quaternion.identity,
-                    new Vector3(0.22f, 0.22f, 0.9f), false);
-                f.SetActive(false);
-                list.Add(f.transform);
-            }
-            vis.flames = list.ToArray();
-        }
-
         public static void SetIndicators(CarVisual vis, int dir, bool on)
         {
             var m = NeonMaterials.I;

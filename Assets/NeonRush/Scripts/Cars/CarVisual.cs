@@ -8,7 +8,6 @@ namespace NeonRush
         public Transform body;
         public Renderer[] leftIndicators;
         public Renderer[] rightIndicators;
-        public Transform[] flames;
         public Transform[] wheels;
         public CarSize size;
 
