@@ -51,7 +51,8 @@ namespace NeonRush
                     Application.runInBackground = true; // тест не замирает, если кликнуть в другое окно
                     GameInput.Auto = new GameInput.AutoInput();
                     Setup();
-                    GameManager.I.ToMenu(); // перезапуск сцены с нужной картой и режимом
+                    if (Modes.Ring) GameManager.I.Restart(); // кольцо: сразу на старт
+                    else GameManager.I.ToMenu(); // перезапуск сцены с нужной картой и режимом
                     return;
                 }
             }
@@ -79,6 +80,12 @@ namespace NeonRush
             d.map = int.Parse(Arg("-map", "0"));
             d.camera = int.Parse(Arg("-cam", "0"));
             d.mirrorsOff = Has("-nomirrors");
+            RingBots.Want = int.Parse(Arg("-ringbots", "0"));
+            if (Has("-ring") || Has("-cruise"))
+            {
+                Modes.Ring = true;
+                Modes.RingMode = Has("-cruise") ? RingKind.Cruise : RingKind.Race;
+            }
             string car = Arg("-car", "");
             if (car != "")
             {
@@ -208,6 +215,611 @@ namespace NeonRush
             yield return Shot("p2_after");
             SaveSystem.Load();
             Log($"после перечитывания файла: монет {SaveSystem.Data.credits}, кодов {SaveSystem.Data.promo.Count}");
+        }
+
+        static IEnumerator TypeText(string s)
+        {
+            foreach (char c in s) InputSystem.QueueTextEvent(Keyboard.current, c);
+            yield return null;
+            yield return null;
+            yield return null;
+        }
+
+        static IEnumerator Hold(Key k, float sec)
+        {
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(k));
+            yield return new WaitForSecondsRealtime(sec);
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+            yield return null;
+            yield return null;
+        }
+
+        static IEnumerator WaitAccount(float timeout)
+        {
+            yield return null;
+            yield return null;
+            float t0 = Time.realtimeSinceStartup;
+            while (Account.Now == Account.State.Busy && Time.realtimeSinceStartup - t0 < timeout) yield return null;
+            yield return new WaitForSecondsRealtime(0.4f);
+        }
+
+        /// <summary>Что лежит в облаке у вошедшего игрока (читаем прямо с сервера).</summary>
+        IEnumerator Cloud(string tag)
+        {
+            var op = Online.Client.CloudSaveData.GetItems(OnlineConfig.ProjectId, Account.UserId, new List<string> { "save" });
+            float t0 = Time.realtimeSinceStartup;
+            while (!op.IsCompleted && Time.realtimeSinceStartup - t0 < 25f) yield return null;
+            var r = op.Response;
+            if (r == null || !r.IsSuccessful) { Log($"облако {tag}: ошибка {r?.StatusCode} {r?.ErrorType}"); yield break; }
+            SaveData sd = null;
+            if (r.Data?.Results != null)
+                foreach (var it in r.Data.Results)
+                    if (it.Key == "save") sd = SaveSystem.Parse(it.Value as string ?? it.Value?.ToString());
+            Log($"облако {tag}: " + (sd == null ? "пусто" : $"ник «{sd.nick}», монет {sd.credits}, машин {sd.owned.Count}"));
+        }
+
+        void SwapDevices()
+        {
+            GameInput.Auto = null;
+            Application.runInBackground = true;
+            foreach (var dev in new List<InputDevice>(InputSystem.devices))
+                if (dev is Keyboard || dev is Mouse) InputSystem.DisableDevice(dev);
+            InputSystem.AddDevice<Keyboard>().MakeCurrent();
+            InputSystem.AddDevice<Mouse>().MakeCurrent();
+        }
+
+        /// <summary>
+        /// -online -account -creds файл: регистрация тестового игрока через окно (слабый пароль, русская раскладка),
+        /// облако, выгрузка, выход, неверный пароль, вход с другого профиля — прогресс возвращается из облака.
+        /// Логин и пароль дописываются только в файл -creds (в отчёт и в исходники не попадают).
+        /// </summary>
+        IEnumerator AccountTest()
+        {
+            SwapDevices();
+            while (CarThumbs.Left > 0) yield return null;
+            var rnd = new System.Random();
+            const string abc = "abcdefghijkmnpqrstuvwxyz23456789";
+            string suf = "";
+            for (int i = 0; i < 6; i++) suf += abc[rnd.Next(abc.Length)];
+            string user = "nrtest_" + suf, pass = "Nr" + suf.ToUpperInvariant().Substring(0, 2) + suf + "!" + rnd.Next(10, 99);
+            string creds = Arg("-creds", "");
+            if (creds != "") File.AppendAllText(creds, $"{System.DateTime.Now:yyyy-MM-dd HH:mm}   логин: {user}   пароль: {pass}   (тестовый игрок автотеста Neon Rush)\r\n");
+            Log($"тестовый игрок {user} (пароль — только в файле -creds)");
+            string nickA = "ТестА_" + suf, nickB = "ТестБ_" + suf;
+            HUDController.I.Login(nickA);
+            SaveSystem.Data.credits = 4321;
+            SaveSystem.Save();
+            MenuUI.I.Redraw();
+            yield return new WaitForSecondsRealtime(0.5f);
+            Log($"профиль «{SaveSystem.Data.nick}», монет {SaveSystem.Data.credits}, вход={Account.Now}");
+            yield return Shot("a0_menu");
+
+            yield return Press(Key.L);
+            Log($"L: окно аккаунта открыто={AccountWindow.Busy}");
+            yield return Shot("a1_window");
+            yield return Press(Key.RightArrow);
+            Log($"→: регистрация={AccountWindow.I.Register}");
+            yield return TypeText(user);
+            yield return Press(Key.Tab);
+            yield return TypeText("abc");
+            yield return Press(Key.Tab);
+            yield return TypeText("abc");
+            yield return Press(Key.Enter);
+            Log($"слабый пароль: «{AccountWindow.I.Shown}», вход={Account.Now}");
+            yield return Shot("a2_weak");
+
+            // пароль первый раз — русской раскладкой, второй — латиницей: должны совпасть
+            const string ru = "ёйцукенгшщзхъфывапролджэячсмитьбюЁЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ";
+            const string en = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.~QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>";
+            string rus = "";
+            foreach (char c in pass) { int i = en.IndexOf(c); rus += i >= 0 ? ru[i] : c; }
+            yield return Press(Key.UpArrow);
+            yield return Hold(Key.Backspace, 1.2f);
+            yield return TypeText(rus);
+            yield return Press(Key.Tab);
+            yield return Hold(Key.Backspace, 1.2f);
+            yield return TypeText(pass);
+            yield return Shot("a3_filled");
+            yield return Press(Key.Enter);
+            yield return WaitAccount(40f);
+            var d = SaveSystem.Data;
+            Log($"ИТОГ регистрация: вход={Account.Now}, логин {Account.Username}, сообщение «{AccountWindow.I.Shown}», облако «{Account.CloudNote}», профиль «{d.nick}» привязан={Account.UserId != "" && d.account == Account.UserId}, монет {d.credits}");
+            yield return Shot("a4_signed");
+            if (!Account.SignedIn) yield break;
+            yield return Cloud("после регистрации");
+
+            SaveSystem.Data.credits += 12345;
+            SaveSystem.Save();
+            Account.UploadSoon();
+            float t0 = Time.realtimeSinceStartup;
+            yield return null;
+            while (Account.Dirty && Time.realtimeSinceStartup - t0 < 25f) yield return null;
+            Log($"выгрузка +12345: несохранённое={Account.Dirty}, облако «{Account.CloudNote}»");
+            yield return Cloud("после +12345");
+            long expect = SaveSystem.Data.credits;
+
+            yield return Click(AccountWindow.I.ScreenPoint("main"));
+            yield return WaitAccount(25f);
+            Log($"ИТОГ выход кнопкой: вход={Account.Now}, сообщение «{AccountWindow.I.Shown}», монет на ПК {SaveSystem.Data.credits}");
+            yield return Shot("a5_out");
+
+            yield return Press(Key.LeftArrow);
+            yield return TypeText("Wrong123!x");
+            yield return Press(Key.Enter);
+            yield return WaitAccount(40f);
+            Log($"ИТОГ неверный пароль: вход={Account.Now}, сообщение «{AccountWindow.I.Shown}»");
+            yield return Shot("a6_wrong");
+
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(0.4f);
+            HUDController.I.Login(nickB);
+            Log($"другой профиль «{SaveSystem.Data.nick}», монет {SaveSystem.Data.credits}");
+            string bk = Path.Combine(SaveSystem.Dir, "backups");
+            int backups = Directory.Exists(bk) ? Directory.GetFiles(bk).Length : 0;
+            yield return Press(Key.L);
+            yield return TypeText(pass);
+            yield return Press(Key.Enter);
+            yield return WaitAccount(40f);
+            int backups2 = Directory.Exists(bk) ? Directory.GetFiles(bk).Length : 0;
+            Log($"ИТОГ вход с другого профиля: вход={Account.Now}, профиль «{SaveSystem.Data.nick}», монет {SaveSystem.Data.credits} (в облаке было {expect}), новых копий в backups {backups2 - backups}");
+            yield return Shot("a7_back");
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(1f);
+            Log($"Esc: окно открыто={AccountWindow.Busy}, клавиатура занята={GameInput.UiLock}, экран {MenuUI.I.Current}");
+            yield return Shot("a8_menu");
+            yield return Press(Key.T);
+            Log($"T в аккаунте: открылось окно аккаунта={AccountWindow.Busy}");
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(0.5f);
+        }
+
+        /// <summary>-online -accountauto: вход без пароля по запомненной сессии; +1 монета, выход — прогресс уходит в облако при закрытии.</summary>
+        IEnumerator AccountAutoTest()
+        {
+            float t0 = Time.realtimeSinceStartup;
+            while ((!Account.SignedIn || Account.Now == Account.State.Busy) && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+            yield return new WaitForSecondsRealtime(1f);
+            var d = SaveSystem.Data;
+            Log($"ИТОГ автовход: вход={Account.Now}, логин {Account.Username}, облако «{Account.CloudNote}», профиль «{d.nick}», монет {d.credits}");
+            if (Account.SignedIn) yield return Cloud("при запуске");
+            yield return Shot("b0_auto");
+            SaveSystem.Data.credits += 1;
+            SaveSystem.Save();
+            Log($"+1 монета, несохранённое={Account.Dirty} — выходим, прогресс должен уйти в облако при закрытии");
+        }
+
+        /// <summary>
+        /// Комната с друзьями (несколько копий игры, mp_test.ps1): -online -mpanon -profile X -mpnick Ник и
+        /// -mphost файл (создаёт комнату, пишет код в файл, ждёт -mpplayers игроков, старт) или -mpjoin файл (входит по коду, «готов»).
+        /// Дальше гонка 3 круга на автопилоте (-mpnonitro — без нитро, -mpdelay N — стоит N секунд на старте), итоги, возврат в комнату, общая музыка, закрытие комнаты.
+        /// Клавиши в фоновом окне не доходят, поэтому кнопки здесь нажимаются вызовами тех же методов.
+        /// </summary>
+        IEnumerator RoomTest()
+        {
+            bool host = Has("-mphost");
+            string codeFile = Arg(host ? "-mphost" : "-mpjoin", "");
+            int need = int.Parse(Arg("-mpplayers", "2"));
+            string nick = Arg("-mpnick", host ? "Хозяин" : "Гость");
+            float delay = float.Parse(Arg("-mpdelay", "0"), System.Globalization.CultureInfo.InvariantCulture);
+            bool nitro = !Has("-mpnonitro");
+            if (SaveSystem.Data.nick != nick) SaveSystem.Login(nick);
+            yield return WaitAccount(30f);
+            if (!Account.SignedIn) { Account.SignInGuest(); yield return WaitAccount(30f); }
+            Log($"вход: {Account.Now}, имя {Account.Username}, гость={Account.Guest}, ник {SaveSystem.Data.nick}, {Account.Message}");
+            if (!Account.SignedIn) { Log("ИТОГ комната: не вошёл в аккаунт"); yield break; }
+            MenuUI.I.Go(MenuUI.Screen.Race);
+            yield return new WaitForSecondsRealtime(0.6f);
+            Log($"экран «Гонка с друзьями»: комнаты доступны={Online.Ready}, надпись «{Online.Status}»");
+            yield return Shot("m0_race");
+
+            float t0 = Time.realtimeSinceStartup;
+            if (host)
+            {
+                Online.OpenHost();
+                while (!Room.Active && Time.realtimeSinceStartup - t0 < 40f) yield return null;
+                if (!Room.Active) { Log($"ИТОГ комната: не создалась — «{Room.Status}»"); yield break; }
+                Log($"комната создана за {Time.realtimeSinceStartup - t0:0.0} с, код {Room.I.Code}, экран {MenuUI.I.Current}");
+                File.WriteAllText(codeFile, Room.I.Code);
+                yield return new WaitForSecondsRealtime(0.5f);
+                yield return Shot("m1_lobby_empty");
+                t0 = Time.realtimeSinceStartup;
+                while (Room.Active && Room.I.Players.Count < need && Time.realtimeSinceStartup - t0 < 150f) yield return null;
+                Log($"в комнате {Room.I.Players.Count} из {need}: {Names()}");
+                t0 = Time.realtimeSinceStartup;
+                while (Room.Active && !Room.I.AllReady && Time.realtimeSinceStartup - t0 < 40f) yield return null;
+                yield return new WaitForSecondsRealtime(1f);
+                Log($"все готовы={Room.I.AllReady}: {Names()}");
+                yield return Shot("m2_lobby_full");
+                Room.I.StartRace();
+            }
+            else
+            {
+                string code = "";
+                while (Time.realtimeSinceStartup - t0 < 150f)
+                {
+                    try { if (File.Exists(codeFile)) code = File.ReadAllText(codeFile).Trim(); } catch (IOException) { }
+                    if (code.Length >= 6) break;
+                    yield return new WaitForSecondsRealtime(0.5f);
+                }
+                if (code.Length < 6) { Log("ИТОГ комната: код не появился"); yield break; }
+                Online.OpenJoin();
+                yield return null;
+                yield return null;
+                RoomCodeWindow.I.Type(code.ToLowerInvariant()); // маленькими — окно само сделает большие
+                yield return new WaitForSecondsRealtime(0.3f);
+                yield return Shot("m1_code");
+                t0 = Time.realtimeSinceStartup;
+                RoomCodeWindow.I.Submit();
+                while (!Room.Active && Time.realtimeSinceStartup - t0 < 30f) yield return null;
+                if (!Room.Active) { Log($"ИТОГ комната: не вошёл по коду {code} — «{Room.Status}»"); yield break; }
+                Log($"вошёл в комнату за {Time.realtimeSinceStartup - t0:0.0} с, мой номер {Room.I.MyId}, экран {MenuUI.I.Current}: {Names()}");
+                yield return new WaitForSecondsRealtime(1.5f);
+                PlayerCarController.I.CycleCar(Room.I.MyId == 1 ? 1 : 2); // другая машина — видно, что друзья видят мою
+                GameManager.I.CarChanged();
+                yield return new WaitForSecondsRealtime(0.5f);
+                Room.I.SetReady(true);
+                yield return new WaitForSecondsRealtime(1f);
+                yield return Shot("m2_lobby_guest");
+            }
+
+            // заезд
+            t0 = Time.realtimeSinceStartup;
+            while (!(Room.Active && Room.I.InRace && RingRace.I != null && PlayerCarController.I != null && RingTrack.Active != null) && Time.realtimeSinceStartup - t0 < 90f) yield return null;
+            if (!Room.Active || RingRace.I == null) { Log($"ИТОГ комната: заезд не начался — «{Room.Status}»"); yield break; }
+            Log($"трасса загружена за {Time.realtimeSinceStartup - t0:0.0} с, место на старте {RingRace.GridSlot + 1}, режим {Modes.RingMode}, ждём остальных={Room.Holding}");
+            if (Room.Holding) { yield return new WaitForSecondsRealtime(0.3f); yield return Shot("m3_wait"); }
+            float th = Time.realtimeSinceStartup;
+            while (Room.Holding && Time.realtimeSinceStartup - th < 40f) yield return null;
+            Log($"ждали остальных {Time.realtimeSinceStartup - th:0.0} с");
+            while (GameManager.I.State == GameState.Countdown) yield return null;
+            var p = PlayerCarController.I;
+            var rt = RingTrack.Active;
+            var auto = GameInput.Auto ?? (GameInput.Auto = new GameInput.AutoInput());
+            float lane = (RingRace.GridSlot - 1) * 4.5f;
+            float r0 = Time.time, nextLog = 0f;
+            bool shotA = false, shotB = false;
+            int contacts = 0;
+            float lastSpeed = 0f;
+            while (Room.Active && GameManager.I.State != GameState.Results && Time.time - r0 < 330f)
+            {
+                float t = Time.time - r0;
+                float drift = -p.SpeedMs * p.SpeedMs * rt.Curvature(p.Z) * PlayerCarController.CornerPush;
+                bool go = t >= delay;
+                auto.throttle = go ? 1f : 0f;
+                auto.brake = go ? 0f : 1f;
+                auto.steer = Mathf.Clamp(-(p.X - lane) * 0.22f - p.LateralVelocity * 0.06f - drift / 12f, -1f, 1f);
+                auto.nitro = go && nitro && Mathf.Abs(rt.Curvature(p.Z + 20f)) < 1f / 900f && p.Nitro > 0.25f;
+                if (lastSpeed - p.SpeedMs > 4f) contacts++;
+                lastSpeed = p.SpeedMs;
+                if (t >= nextLog)
+                {
+                    nextLog += 10f;
+                    var sb = new StringBuilder();
+                    float now = Time.realtimeSinceStartup;
+                    foreach (var q in Room.I.Players)
+                        if (q.Id != Room.I.MyId) sb.Append($" | {q.Nick}: путь {q.Z:0}, на экране {q.RZ:0}, x {q.RX:0.0}, пакет {(q.Heard > 0 ? now - q.Heard : -1f):0.00} с назад, финиш {q.FinishPlace}");
+                    Log($"t={t:0} место {RingRace.I.Place}/{RingRace.I.Racers} круг {RingRace.I.LapsDone + 1} путь {p.Z:0} скорость {p.SpeedKmh:0}{sb}");
+                }
+                if (!shotA && t > 6f && t > delay) { shotA = true; yield return Shot("m4_race_a"); }
+                if (!shotB && t > 45f) { shotB = true; yield return Shot("m5_race_b"); }
+                yield return null;
+            }
+            auto.throttle = 0f;
+            auto.nitro = false;
+            auto.steer = 0f;
+            auto.brake = 1f;
+            var rr = RingRace.I;
+            Log($"ИТОГ заезд: состояние {GameManager.I.State}, место {rr.Place}/{rr.Racers}, не доехал={rr.Dnf}, время {RingRace.Fmt(rr.FinishTime)}, монет +{rr.Coins}, резких торможений {contacts}");
+            yield return new WaitForSecondsRealtime(2f);
+            yield return Shot("m6_results");
+            t0 = Time.realtimeSinceStartup;
+            while (Room.Active && !Room.I.RaceOver && Time.realtimeSinceStartup - t0 < 45f) yield return null;
+            yield return new WaitForSecondsRealtime(1f);
+            Log($"ИТОГ таблица: гонка окончена={Room.Active && Room.I.RaceOver}, место {rr.Place}, монет +{rr.Coins}: {Standings()}");
+            yield return Shot("m7_results_final");
+
+            // назад в комнату (как ENTER на итогах)
+            GameManager.I.ToMenu();
+            t0 = Time.realtimeSinceStartup;
+            while ((MenuUI.I == null || MenuUI.I.Current != MenuUI.Screen.Lobby || RingTrack.Active != null) && Time.realtimeSinceStartup - t0 < 20f) yield return null;
+            yield return new WaitForSecondsRealtime(1f);
+            Log($"после итогов: экран {MenuUI.I?.Current}, в комнате={Room.Active}, в заезде={Room.Active && Room.I.InRace}: {Names()}");
+            yield return Shot("m8_lobby_after");
+
+            if (host)
+            {
+                t0 = Time.realtimeSinceStartup;
+                while (Room.Active && !Room.I.AllInLobby && Time.realtimeSinceStartup - t0 < 60f) yield return null;
+                Log($"все вернулись в комнату={Room.I.AllInLobby}: {Names()}");
+                var mp = MusicPlayer.I;
+                string before = mp.FileName;
+                mp.Next();
+                yield return new WaitForSecondsRealtime(6f);
+                Log($"ИТОГ музыка хозяина: было «{before}», стало «{mp.FileName}», играет={mp.Playing}, позиция {mp.Position:0.0} с");
+                yield return Shot("m9_lobby_music");
+                yield return new WaitForSecondsRealtime(8f);
+                Log($"музыка хозяина через 8 с: «{mp.FileName}», позиция {mp.Position:0.0} с");
+                Room.Leave();
+                yield return new WaitForSecondsRealtime(1.5f);
+                Log($"ИТОГ закрыл комнату: в комнате={Room.Active}, экран {MenuUI.I.Current}, надпись «{Room.Status}»");
+            }
+            else
+            {
+                var mp = MusicPlayer.I;
+                string seen = mp.FileName;
+                t0 = Time.realtimeSinceStartup;
+                float nextM = 0f;
+                while (Room.Active && Time.realtimeSinceStartup - t0 < 120f)
+                {
+                    if (Time.realtimeSinceStartup - t0 >= nextM)
+                    {
+                        nextM += 3f;
+                        Log($"музыка: у хозяина «{Room.I.HostTrack}», у меня «{mp.FileName}» {mp.Position:0.0} с, играет={mp.Playing}, следую={MusicPlayer.Synced}");
+                    }
+                    yield return null;
+                }
+                yield return new WaitForSecondsRealtime(1f);
+                Log($"ИТОГ гость: комната закрыта={!Room.Active}, надпись «{Room.Status}», экран {MenuUI.I.Current}");
+                yield return Shot("m9_closed");
+            }
+        }
+
+        static string Names()
+        {
+            if (!Room.Active) return "(не в комнате)";
+            var sb = new StringBuilder();
+            foreach (var q in Room.I.Players) sb.Append($"[{q.Id} {q.Nick} {q.Car} готов={q.Ready} в заезде={q.InRace}] ");
+            return sb.ToString();
+        }
+
+        static string Standings()
+        {
+            if (!Room.Active) return "(не в комнате)";
+            var sb = new StringBuilder();
+            foreach (var q in Room.I.Players) sb.Append($"[{q.Nick}: место {q.FinishPlace}, время {RingRace.Fmt(q.FinishTime)}] ");
+            return sb.ToString();
+        }
+
+        /// <summary>-ring / -cruise: автопилот проезжает кольцо (держится середины, нитро на прямых), снимки, круги, FPS.</summary>
+        IEnumerator RingTest()
+        {
+            while (RingTrack.Active == null || RingRace.I == null || PlayerCarController.I == null) yield return null;
+            var rt = RingTrack.Active;
+            var p = PlayerCarController.I;
+            var auto = GameInput.Auto;
+            Log($"кольцо: длина {rt.Length:0} м, кусков {rt.ChunkCount}, мин. радиус {rt.MinRadius:0} м, мин. расстояние между участками {rt.MinGap:0} м, построено за {rt.BuildSeconds:0.00} с");
+            Log($"старт: x={p.X:0.0} z={p.Z:0.0}, режим {Modes.RingMode}, состояние {GameManager.I.State}, текущий режим игры {Modes.Current}");
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return Shot("r0_grid");
+            while (GameManager.I.State == GameState.Countdown && GameManager.I.CountdownLeft > 0.35f) yield return null;
+            if (GameManager.I.State == GameState.Countdown) yield return Shot("r0_lights");
+            while (GameManager.I.State == GameState.Countdown) yield return null;
+            yield return new WaitForSeconds(0.15f);
+            yield return Shot("r0_go");
+            bool race = RingRace.I.IsRace;
+            int lapsSeen = 0;
+            bool bannerShot = false, waveShot = false, bigShot = false;
+            float t0 = Time.time, nextLog = 0f, nextShot = 2f, limit = race ? 300f : 45f;
+            int shot = 1, frames = 0, scrapes = 0;
+            float fpsTime = 0f, minFps = 999f, maxAbsX = 0f;
+            bool wasEdge = false, cornerShot = false, cockpitShot = false;
+            while (GameManager.I.State != GameState.Results && Time.time - t0 < limit)
+            {
+                float k = rt.Curvature(p.Z + 20f);
+                float drift = -p.SpeedMs * p.SpeedMs * rt.Curvature(p.Z) * PlayerCarController.CornerPush;
+                auto.throttle = 1f;
+                auto.brake = 0f;
+                auto.steer = Mathf.Clamp(-p.X * 0.22f - p.LateralVelocity * 0.06f - drift / 12f, -1f, 1f);
+                auto.nitro = Mathf.Abs(k) < 1f / 900f && p.Nitro > 0.25f;
+                float dt = Time.unscaledDeltaTime;
+                if (Time.time - t0 > 1f)
+                {
+                    frames++;
+                    fpsTime += dt;
+                    if (dt > 0f) minFps = Mathf.Min(minFps, 1f / dt);
+                }
+                maxAbsX = Mathf.Max(maxAbsX, Mathf.Abs(p.X));
+                bool edge = Mathf.Abs(p.X) > RoadConfig.SideBarrierX - 1.6f;
+                if (edge && !wasEdge) scrapes++;
+                wasEdge = edge;
+                float t = Time.time - t0;
+                if (t >= nextLog)
+                {
+                    nextLog += 5f;
+                    Log($"t={t:0} скорость={p.SpeedKmh:0} x={p.X:0.0} путь={p.Z:0} круг={RingRace.I.LapsDone + 1} радиус={(Mathf.Abs(rt.Curvature(p.Z)) > 1e-5f ? 1f / Mathf.Abs(rt.Curvature(p.Z)) : 99999f):0} нитро={p.Nitro:0.00}");
+                }
+                if (!cornerShot && Mathf.Abs(rt.Curvature(p.Z)) > 1f / 350f && p.SpeedKmh > 150f)
+                {
+                    cornerShot = true;
+                    yield return Shot("r_corner_chase");
+                    CameraFollow.I.Set(CameraFollow.Mode.Cockpit);
+                    yield return new WaitForSeconds(0.6f);
+                    yield return Shot("r_corner_cockpit");
+                    CameraFollow.I.Set((CameraFollow.Mode)SaveSystem.Data.camera);
+                }
+                if (!cockpitShot && t > 70f)
+                {
+                    cockpitShot = true;
+                    CameraFollow.I.Set(CameraFollow.Mode.Far);
+                    yield return new WaitForSeconds(0.6f);
+                    yield return Shot("r_far");
+                    CameraFollow.I.Set((CameraFollow.Mode)SaveSystem.Data.camera);
+                }
+                if (t >= nextShot)
+                {
+                    nextShot += race ? 14f : 10f;
+                    yield return Shot($"r{shot++}");
+                }
+                if (race && RingRace.I.LapsDone != lapsSeen)
+                {
+                    lapsSeen = RingRace.I.LapsDone;
+                    if (!bannerShot && lapsSeen >= 1)
+                    {
+                        bannerShot = true;
+                        yield return new WaitForSecondsRealtime(0.7f);
+                        yield return Shot("r_banner_lap");
+                    }
+                }
+                if (race && RingRace.I.Finished && RingRace.I.FinishedAt > 0f)
+                {
+                    float since = Time.unscaledTime - RingRace.I.FinishedAt;
+                    if (!waveShot && since > 0.25f) { waveShot = true; yield return Shot("r_finish_wave"); }
+                    if (!bigShot && since > 1.1f) { bigShot = true; yield return Shot("r_finish_big"); }
+                }
+                yield return null;
+            }
+            // волна и «ФИНИШ» — первые 2 с после финиша (если не успели снять в цикле)
+            while (race && RingRace.I.Finished && Time.unscaledTime - RingRace.I.FinishedAt < 1.3f)
+            {
+                float since = Time.unscaledTime - RingRace.I.FinishedAt;
+                if (!waveShot && since > 0.25f) { waveShot = true; yield return Shot("r_finish_wave"); }
+                if (!bigShot && since > 1.1f) { bigShot = true; yield return Shot("r_finish_big"); }
+                yield return null;
+            }
+            auto.throttle = 0f;
+            auto.nitro = false;
+            auto.steer = 0f;
+            var rr = RingRace.I;
+            Log($"ИТОГ кольцо: состояние {GameManager.I.State}, кругов {rr.LapsDone}, время {RingRace.Fmt(rr.FinishTime)}, круги [{string.Join(", ", rr.LapTimes.ConvertAll(RingRace.Fmt))}], лучший {RingRace.Fmt(rr.BestLap)}, монет +{rr.Coins}, касаний отбойника {scrapes}, макс |x| {maxAbsX:0.0}, путь {p.Distance:0} м");
+            Log($"FPS средний={(fpsTime > 0f ? frames / fpsTime : 0f):0} минимальный={minFps:0}");
+            yield return new WaitForSecondsRealtime(race ? 3.6f : 1.5f);
+            yield return Shot("r9_results");
+            if (RingBots.I != null)
+            {
+                var sb = new StringBuilder();
+                foreach (var q in RingBots.I.Players) sb.Append($"[{q.Nick}: место {RingRace.I.PlaceOf(q)}, финиш {q.FinishPlace}, время {RingRace.Fmt(q.FinishTime)}] ");
+                Log($"ИТОГ боты: моё место {RingRace.I.Place}/{RingRace.I.Racers}, не доехал={RingRace.I.Dnf}: {sb}");
+                float w0 = Time.realtimeSinceStartup;
+                while (!RingBots.I.RaceOver && Time.realtimeSinceStartup - w0 < 40f) yield return null;
+                yield return new WaitForSecondsRealtime(0.6f);
+                yield return Shot("r9_results_final");
+            }
+            Log($"рекорды: круг {RingRace.Fmt(SaveSystem.Data.ringBestLap)}, время {RingRace.Fmt(SaveSystem.Data.ringBestTime)}, монет {SaveSystem.Data.credits}");
+        }
+
+        /// <summary>-music: окно выбора трека — TAB, поиск, ENTER, порядок, листание, ESC; в заезде TAB ставит паузу.</summary>
+        /// <summary>-racemenu: меню → «Гонка с друзьями» → гонка → пауза, M → обратно; «Катаемся»; потом обычный заезд.</summary>
+        IEnumerator RaceMenuTest()
+        {
+            GameInput.Auto = null;
+            Application.runInBackground = true;
+            foreach (var dev in new List<InputDevice>(InputSystem.devices))
+                if (dev is Keyboard || dev is Mouse) InputSystem.DisableDevice(dev);
+            InputSystem.AddDevice<Keyboard>().MakeCurrent();
+            InputSystem.AddDevice<Mouse>().MakeCurrent();
+            while (CarThumbs.Left > 0) yield return null;
+            yield return new WaitForSecondsRealtime(1f);
+            yield return Shot("q0_main");
+            MenuUI.I.Go(MenuUI.Screen.Race);
+            yield return new WaitForSecondsRealtime(0.5f);
+            Log($"экран: {MenuUI.I.Current}, комнаты доступны={Online.Ready}");
+            yield return Shot("q1_race");
+            yield return Press(Key.Enter);
+            float w = 0f;
+            while ((RingRace.I == null || GameManager.I == null || GameManager.I.State != GameState.Racing) && w < 20f) { w += Time.unscaledDeltaTime; yield return null; }
+            Log($"ENTER на «ГОНКА»: кольцо={Modes.Ring}, вид={Modes.RingMode}, состояние {GameManager.I.State}, трафик включён={TrafficSpawner.I != null && TrafficSpawner.I.enabled}, дорога включена={RoadGenerator.I != null && RoadGenerator.I.enabled}");
+            yield return new WaitForSecondsRealtime(1.5f);
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Log($"ESC: состояние {GameManager.I.State}");
+            yield return Shot("q2_pause");
+            yield return Press(Key.M);
+            w = 0f;
+            while ((MenuUI.I == null || GameManager.I == null || GameManager.I.State != GameState.Title || RingTrack.Active != null) && w < 20f) { w += Time.unscaledDeltaTime; yield return null; }
+            yield return new WaitForSecondsRealtime(1.5f);
+            Log($"M на паузе: состояние {GameManager.I.State}, экран {MenuUI.I.Current}, кольцо={Modes.Ring}");
+            yield return Shot("q3_back");
+            yield return Press(Key.DownArrow);
+            yield return Press(Key.Enter);
+            w = 0f;
+            while ((RingRace.I == null || GameManager.I == null || GameManager.I.State != GameState.Racing) && w < 20f) { w += Time.unscaledDeltaTime; yield return null; }
+            Log($"↓ и ENTER: кольцо={Modes.Ring}, вид={Modes.RingMode}, состояние {GameManager.I.State}");
+            GameInput.Auto = new GameInput.AutoInput { throttle = 1f };
+            yield return new WaitForSeconds(6f);
+            yield return Shot("q4_cruise");
+            GameInput.Auto = null;
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(0.3f);
+            yield return Press(Key.M);
+            w = 0f;
+            while ((MenuUI.I == null || GameManager.I == null || GameManager.I.State != GameState.Title || RingTrack.Active != null) && w < 20f) { w += Time.unscaledDeltaTime; yield return null; }
+            yield return new WaitForSecondsRealtime(1f);
+            Log($"из «Катаемся» в меню: экран {MenuUI.I.Current}, кольцо={Modes.Ring}");
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(0.5f);
+            Log($"ESC: экран {MenuUI.I.Current}");
+            yield return Press(Key.Enter);
+            w = 0f;
+            while ((GameManager.I == null || GameManager.I.State != GameState.Racing) && w < 20f) { w += Time.unscaledDeltaTime; yield return null; }
+            yield return new WaitForSeconds(3f);
+            Log($"обычный заезд: состояние {GameManager.I.State}, кольцо={Modes.Ring}, трасса-кольцо={(RingTrack.Active != null)}, трафик={TrafficSpawner.I != null && TrafficSpawner.I.enabled}, режим {Modes.Current}, карта {Modes.Map}");
+            yield return Shot("q5_normal");
+        }
+
+        IEnumerator MusicTest()
+        {
+            GameInput.Auto = null;
+            Application.runInBackground = true;
+            foreach (var dev in new List<InputDevice>(InputSystem.devices))
+                if (dev is Keyboard || dev is Mouse) InputSystem.DisableDevice(dev);
+            InputSystem.AddDevice<Keyboard>().MakeCurrent();
+            InputSystem.AddDevice<Mouse>().MakeCurrent();
+            while (CarThumbs.Left > 0) yield return null;
+            yield return new WaitForSecondsRealtime(1f);
+            var mp = MusicPlayer.I;
+            bool shuffleWas = mp.Shuffle;
+            Log($"музыка: треков {mp.Count}, играет «{mp.TitleOf(mp.Index)}», сохранён «{SaveSystem.Data.track}»");
+            yield return Shot("m0_menu");
+            yield return Press(Key.Tab);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Log($"TAB в меню: окно открыто={MusicPicker.IsOpen}, в списке {MusicPicker.I.Shown}");
+            yield return Shot("m1_list");
+            foreach (char c in "morg") InputSystem.QueueTextEvent(Keyboard.current, c);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Log($"поиск «{MusicPicker.I.Query}»: найдено {MusicPicker.I.Shown}");
+            yield return Press(Key.Enter);
+            yield return new WaitForSecondsRealtime(2f);
+            Log($"ENTER: играет «{mp.TitleOf(mp.Index)}» звук={mp.Playing} длина={mp.Length:0}с, сохранён «{SaveSystem.Data.track}»");
+            yield return Shot("m2_search");
+            for (int i = 0; i < 4; i++) yield return Press(Key.Backspace);
+            Log($"стёр поиск: «{MusicPicker.I.Query}», в списке {MusicPicker.I.Shown}");
+            yield return Press(Key.RightArrow);
+            Log($"→: вперемешку={mp.Shuffle}");
+            yield return Press(Key.LeftArrow);
+            Log($"←: вперемешку={mp.Shuffle}");
+            for (int i = 0; i < 25; i++) yield return Press(Key.DownArrow);
+            yield return Shot("m3_scroll");
+            yield return Press(Key.Enter);
+            yield return new WaitForSecondsRealtime(1.5f);
+            Log($"25 раз вниз и ENTER: играет «{mp.TitleOf(mp.Index)}» (номер {mp.Index + 1}) звук={mp.Playing}");
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(0.5f);
+            Log($"ESC: окно открыто={MusicPicker.IsOpen}, экран {MenuUI.I.Current}, клавиатура занята={GameInput.UiLock}, состояние {GameManager.I.State}");
+
+            GameManager.I.StartRace();
+            while (GameManager.I.State != GameState.Racing) yield return null;
+            yield return new WaitForSecondsRealtime(1f);
+            yield return Press(Key.Tab);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Log($"TAB в заезде: состояние {GameManager.I.State}, окно открыто={MusicPicker.IsOpen}, время {Time.timeScale}");
+            yield return Shot("m4_race");
+            yield return Press(Key.Tab);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Log($"TAB ещё раз: окно открыто={MusicPicker.IsOpen}, состояние {GameManager.I.State}");
+            yield return Press(Key.Tab);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Log($"TAB на паузе: окно открыто={MusicPicker.IsOpen}");
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(0.3f);
+            Log($"ESC закрыл окно: окно открыто={MusicPicker.IsOpen}, состояние {GameManager.I.State}");
+            yield return Shot("m5_pause");
+            yield return Press(Key.Escape);
+            yield return new WaitForSecondsRealtime(0.5f);
+            Log($"ESC ещё раз: состояние {GameManager.I.State}");
+            string want = SaveSystem.Data.track;
+            SaveSystem.Load();
+            Log($"после перечитывания файла: сохранён «{SaveSystem.Data.track}» (ждали «{want}»), вперемешку={SaveSystem.Data.shuffle}");
+            if (mp.Shuffle != shuffleWas) mp.Shuffle = shuffleWas;
         }
 
         /// <summary>-keys: настоящие нажатия клавиш в меню и в заезде.</summary>
@@ -511,8 +1123,30 @@ namespace NeonRush
         IEnumerator Run()
         {
             Log($"старт, экран {Screen.width}x{Screen.height}, видеокарта {SystemInfo.graphicsDeviceName}");
+            if (Modes.Ring)
+            {
+                yield return RingTest();
+                Application.Quit();
+                yield break;
+            }
             yield return new WaitForSecondsRealtime(3f);
             yield return Shot("1_menu");
+#if ENABLE_INPUT_SYSTEM
+            if (Has("-mphost") || Has("-mpjoin"))
+            {
+                yield return RoomTest();
+                yield return new WaitForSecondsRealtime(1f);
+                Application.Quit();
+                yield break;
+            }
+            if (Has("-account") || Has("-accountauto"))
+            {
+                if (Has("-account")) yield return AccountTest();
+                else yield return AccountAutoTest();
+                Application.Quit();
+                yield break;
+            }
+#endif
             var mp = MusicPlayer.I;
             Log($"музыка: треков={mp.Count} играет={mp.Playing} длина={mp.Length:0}с «{mp.Now}»");
             if (mp.Count > 1)
@@ -582,6 +1216,18 @@ namespace NeonRush
             }
 
 #if ENABLE_INPUT_SYSTEM
+            if (Has("-racemenu"))
+            {
+                yield return RaceMenuTest();
+                Application.Quit();
+                yield break;
+            }
+            if (Has("-music"))
+            {
+                yield return MusicTest();
+                Application.Quit();
+                yield break;
+            }
             if (Has("-promo"))
             {
                 yield return PromoTest(Arg("-promo", ""));
@@ -649,6 +1295,7 @@ namespace NeonRush
             var p = PlayerCarController.I;
             var traffic = TrafficSpawner.I;
             if (gm == null || p == null || traffic == null) return;
+            if (Modes.Ring) return; // на кольце рулит RingTest
 
             if (gm.State == GameState.Racing && gm.RaceTime > 1f)
             {

@@ -2,15 +2,19 @@ namespace NeonRush
 {
     public enum GameMode { Classic, Oncoming, Bomb, Free }
     public enum GameMap { NeonCity, Sakura }
+    public enum RingKind { Race, Cruise }
 
     /// <summary>Выбранные режим и карта, их названия и правила.</summary>
     public static class Modes
     {
         /// <summary>Пробный заезд из гаража: свободный режим на 30 секунд.</summary>
         public static bool TestDrive;
-        public static GameMode Current => TestDrive ? GameMode.Free : (GameMode)(((SaveSystem.Data.mode % 4) + 4) % 4);
+        public static GameMode Current => TestDrive || Ring ? GameMode.Free : (GameMode)(((SaveSystem.Data.mode % 4) + 4) % 4);
         public static GameMap Map => (GameMap)(((SaveSystem.Data.map % 2) + 2) % 2);
-        public static bool Day => Map == GameMap.Sakura;
+        /// <summary>Заезд по «Кольцу сакуры» (гонка или катание с друзьями).</summary>
+        public static bool Ring;
+        public static RingKind RingMode;
+        public static bool Day => Map == GameMap.Sakura || Ring;
         public static bool OncomingRoad => Current == GameMode.Oncoming;
 
         static readonly string[] Names = { "ОБЫЧНЫЙ", "ВСТРЕЧКА", "БОМБА", "СВОБОДНЫЙ" };

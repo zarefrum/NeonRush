@@ -106,9 +106,13 @@ namespace NeonRush
         readonly Dictionary<Material, List<CombineInstance>> _map = new Dictionary<Material, List<CombineInstance>>();
         readonly List<Mesh> _temp = new List<Mesh>();
 
+        /// <summary>Если задано — деталь добавляется, только когда фильтр согласен (кольцевая трасса убирает лишнее).</summary>
+        public static System.Func<Mesh, Matrix4x4, bool> Filter;
+
         public void Add(Mesh mesh, Matrix4x4 m, Material mat)
         {
             if (mat == null || mesh == null) return;
+            if (Filter != null && !Filter(mesh, m)) return;
             if (!_map.TryGetValue(mat, out var list)) _map[mat] = list = new List<CombineInstance>();
             list.Add(new CombineInstance { mesh = mesh, transform = m });
         }

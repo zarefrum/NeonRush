@@ -356,6 +356,13 @@ namespace NeonRush
 
         // ------------------------------------------------------------------ машина
 
+        /// <summary>Спрятать машину (в комнате с друзьями машины показаны на карточках игроков).</summary>
+        public void HideCar()
+        {
+            if (_car != null) _car.SetActive(false);
+            UpdateShadow();
+        }
+
         public void ShowCar(GarageCar c, int paint)
         {
             HideCrate();

@@ -115,7 +115,11 @@ namespace NeonRush
         {
             var p = PlayerCarController.I;
             if (p == null) return;
-            if (_petals != null) _petals.position = new Vector3(p.X, 6.5f, p.Z + 45f + p.SpeedMs * 0.8f);
+            if (_petals != null)
+            {
+                var pos = new Vector3(p.X, 6.5f, p.Z + 45f + p.SpeedMs * 0.8f);
+                _petals.position = RingTrack.Active != null ? RingTrack.Active.ToWorld(pos) : pos;
+            }
             if (_water != null)
             {
                 float t = Time.time * 0.012f;

@@ -120,11 +120,14 @@ namespace NeonRush
             }
 
             _kick = Mathf.MoveTowards(_kick, 0f, dt * 2.2f);
-            Vector3 car = p.transform.position;
+            Vector3 car = p.StraightPos; // считаем на «прямой» дороге; на кольце в конце переводим в мир
+            var ring = RingTrack.Active;
             float speedN = Mathf.InverseLerp(60f, 300f, p.SpeedKmh);
             float targetFov = Mathf.Lerp(baseFov, maxFov, speedN) + (p.NitroActive ? nitroFovBonus : 0f) + _kick * 8f;
 
-            switch (state)
+            // на кольце аварий нет, а после финиша камера едет за машиной как обычно
+            var view = ring != null && (state == GameState.Crashed || state == GameState.Results) ? GameState.Racing : state;
+            switch (view)
             {
                 case GameState.Title when Showroom.I != null:
                     _cam.fieldOfView = targetFov = Showroom.I.Drive(transform, dt);
@@ -162,8 +165,9 @@ namespace NeonRush
                     if (back)
                     {
                         // взгляд назад: с заднего бампера
-                        transform.position = car + new Vector3(0f, Mathf.Clamp(p.Size.height * 0.8f, 1.1f, 2.4f), -p.Size.length / 2f - 0.15f);
-                        transform.rotation = Quaternion.Euler(3f, 180f, 0f);
+                        var backPos = car + new Vector3(0f, Mathf.Clamp(p.Size.height * 0.8f, 1.1f, 2.4f), -p.Size.length / 2f - 0.15f);
+                        transform.position = ring != null ? ring.ToWorld(backPos) : backPos;
+                        transform.rotation = (ring != null ? ring.RotAt(car.z) : Quaternion.identity) * Quaternion.Euler(3f, 180f, 0f);
                         _cam.fieldOfView = targetFov = 62f;
                         break;
                     }
@@ -207,9 +211,18 @@ namespace NeonRush
                             break;
                     }
                     var basePos = new Vector3(CurrentMode == Mode.Hood ? p.X : _camX, 0, car.z);
-                    transform.position = basePos + offset;
                     var lookPoint = new Vector3(Mathf.Lerp(_camX, p.X, 0.6f), 0, car.z) + lookAhead;
-                    transform.rotation = Quaternion.LookRotation(lookPoint - transform.position);
+                    if (ring != null)
+                    {
+                        // камера и точка, куда она смотрит, ставятся на кольцо — в повороте камера едет по дуге за машиной
+                        transform.position = ring.ToWorld(basePos + offset);
+                        transform.rotation = Quaternion.LookRotation(ring.ToWorld(lookPoint) - transform.position);
+                    }
+                    else
+                    {
+                        transform.position = basePos + offset;
+                        transform.rotation = Quaternion.LookRotation(lookPoint - transform.position);
+                    }
                     // лёгкий наклон горизонта в повороте
                     transform.rotation *= Quaternion.Euler(0, 0, -p.LateralVelocity * 0.16f);
 

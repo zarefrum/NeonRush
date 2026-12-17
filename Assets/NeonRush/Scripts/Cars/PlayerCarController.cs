@@ -53,6 +53,27 @@ namespace NeonRush
         public float LateralVelocity => _latVel;
         public float X => _x;
         public float Z => _z;
+        /// <summary>Где машина на «прямой» дороге (x вбок, z вдоль). В обычных режимах совпадает с положением в мире.</summary>
+        public Vector3 StraightPos => new Vector3(_x, 0f, _z);
+
+        /// <summary>Насколько поворот кольца тянет машину наружу (м/с бокового сноса на v²/R).</summary>
+        public const float CornerPush = 0.3f;
+        const float RingNitroPerSec = 0.045f;
+
+        /// <summary>Перевод точки прямой дороги в мир (на кольце — на кольцо).</summary>
+        static Vector3 W(Vector3 v) => RingTrack.Active != null ? RingTrack.Active.ToWorld(v) : v;
+
+        /// <summary>Поставить машину на место (старт гонки, возврат на трассу).</summary>
+        public void Place(float x, float z)
+        {
+            _x = x;
+            _z = z;
+            _latVel = 0f;
+            _yaw = 0f;
+            _wheel = 0f;
+            SpeedMs = 0f;
+            ApplyTransform(0f);
+        }
         public CarSize Size => _vis.size;
         public bool IsCrashed => _crashed;
         public int Gear
@@ -203,7 +224,7 @@ namespace NeonRush
         public void Rebuild() => BuildCar();
 
         /// <summary>Левая граница дороги: отбойник посередине, а в режиме «Встречка» — край встречной.</summary>
-        static float LeftEdge => Modes.OncomingRoad ? -RoadConfig.SideBarrierX + 0.22f : 0.32f;
+        static float LeftEdge => Modes.OncomingRoad || Modes.Ring ? -RoadConfig.SideBarrierX + 0.22f : 0.32f;
 
         /// <summary>Мгновенно сбросить часть скорости (keep — какая доля останется).</summary>
         public void Slow(float keep) => SpeedMs *= keep;
@@ -249,7 +270,7 @@ namespace NeonRush
                     break;
             }
 
-            if (_z > WorldShift.Threshold && !_crashed)
+            if (_z > WorldShift.Threshold && !_crashed && RingTrack.Active == null)
                 WorldShift.Shift(WorldShift.Threshold);
 
             UpdateRpm(state, dt);
@@ -270,7 +291,12 @@ namespace NeonRush
                 Nitro = Mathf.Max(0f, Nitro - nitroDrainPerSec * dt);
                 if (Nitro <= 0f) NitroActive = false;
             }
-            else NitroActive = false;
+            else
+            {
+                NitroActive = false;
+                // на кольце нет трафика и обгонов — нитро само копится: полный бак примерно за 22 секунды
+                if (RingTrack.Active != null) Nitro = Mathf.Min(1f, Nitro + RingNitroPerSec * dt);
+            }
 
             // --- скорость ---
             float vMax = TopSpeedKmh * (NitroActive ? 1f + nitroBoost : 1f) * RoadConfig.KmhToMs;
@@ -313,6 +339,8 @@ namespace NeonRush
             _hold = Mathf.Abs(steer) < 0.05f || counter ? 0f : _hold + dt;
             float punch = Mathf.Lerp(0.72f, 1.12f, Mathf.Clamp01(_hold / 0.35f));
             float want = _wheel * punch * maxLat * sens;
+            // на повороте кольца машину тянет наружу: чем быстрее, тем сильнее (v²/R)
+            if (RingTrack.Active != null) want -= SpeedMs * SpeedMs * RingTrack.Active.Curvature(_z) * CornerPush;
             _latVel = Mathf.Lerp(_latVel, want, 1f - Mathf.Exp(-steerGrip * sens * dt));
             if (Mathf.Abs(steer) < 0.05f && Mathf.Abs(_latVel) < 0.05f) _latVel = 0f;
             _x += _latVel * dt;
@@ -333,7 +361,7 @@ namespace NeonRush
                     CleanDrive = false;
                     Jolt(_x < (minX + maxX) / 2f ? 1f : -1f, 0.2f);
                     SoundFx.I?.Hit(0.15f);
-                    Effects.Sparks(new Vector3(_x < (minX + maxX) / 2f ? _x - half : _x + half, 0.5f, _z + 1f), 12);
+                    Effects.Sparks(W(new Vector3(_x < (minX + maxX) / 2f ? _x - half : _x + half, 0.5f, _z + 1f)), 12);
                     CameraFollow.I?.Shake(0.15f);
                 }
             }
@@ -371,7 +399,7 @@ namespace NeonRush
 
         void ApplyTransform(float dt)
         {
-            transform.position = new Vector3(_x, 0f, _z);
+            transform.position = W(new Vector3(_x, 0f, _z));
 
             if (!_crashed)
             {
@@ -385,7 +413,7 @@ namespace NeonRush
                 if (GameManager.I != null && GameManager.I.State != GameState.Racing) pitchTarget = 0f;
                 _pitch = Mathf.Lerp(_pitch, pitchTarget, 1f - Mathf.Exp(-5f * dt));
             }
-            transform.rotation = Quaternion.Euler(0f, _yaw, 0f);
+            transform.rotation = (RingTrack.Active != null ? RingTrack.Active.RotAt(_z) : Quaternion.identity) * Quaternion.Euler(0f, _yaw, 0f);
             _vis.body.localRotation = Quaternion.Euler(_pitch, 0f, _roll);
             _vis.steerAngle = _crashed ? 0f : _wheel * Mathf.Lerp(24f, 9f, Mathf.InverseLerp(5f, 45f, SpeedMs));
             _vis.SpinWheels(SpeedMs);

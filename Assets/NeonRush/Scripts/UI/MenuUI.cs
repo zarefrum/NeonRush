@@ -35,7 +35,7 @@ namespace NeonRush
     /// </summary>
     public class MenuUI : MonoBehaviour
     {
-        public enum Screen { Main, Garage, Shop, Crates }
+        public enum Screen { Main, Garage, Shop, Crates, Race, Lobby }
 
         public static MenuUI I { get; private set; }
         /// <summary>С какого экрана начать (после «Прокатиться» возвращаемся в гараж).</summary>
@@ -161,8 +161,9 @@ namespace NeonRush
             _done = false;
             Won = null;
             _paintView = -1;
-            if (s == Screen.Main) _car = Garage.Current;
-            if (changed) _focus = s == Screen.Main ? "play" : s == Screen.Garage ? "car:" + _car?.Id : s == Screen.Shop ? "" : "open";
+            if (s == Screen.Main || s == Screen.Race) _car = Garage.Current;
+            if (changed) _focus = s == Screen.Race ? "ring" : s == Screen.Main ? "play" : s == Screen.Garage ? "car:" + _car?.Id : s == Screen.Shop ? "" : s == Screen.Lobby ? (Room.IsHost ? "start" : "ready") : "open";
+            if (s == Screen.Lobby) _forceStart = false;
             if (s == Screen.Garage) CenterStrip();
             var sr = Showroom.I;
             if (sr != null)
@@ -171,6 +172,8 @@ namespace NeonRush
                 if (s == Screen.Crates) sr.ShowCrate(_crate);
                 else sr.ShowCar(_car, Garage.PaintOf(_car));
                 if (s == Screen.Main) sr.Frame(0.14f, 0.02f);
+                else if (s == Screen.Race) sr.Frame(0.025f, -0.17f);
+                else if (s == Screen.Lobby) { sr.Frame(0.02f, 0.2f); sr.HideCar(); }
                 else if (s == Screen.Garage) sr.Frame(-0.16f, 0.2f);
                 else if (s == Screen.Shop) sr.Frame(0f, 0f);
                 else sr.Frame(0.04f, 0f);
@@ -373,6 +376,8 @@ namespace NeonRush
                 case Screen.Garage: GarageScreen(); break;
                 case Screen.Shop: Shop(); break;
                 case Screen.Crates: Crates(); break;
+                case Screen.Race: RaceScreen(); break;
+                case Screen.Lobby: LobbyScreen(); break;
             }
             _note = Txt(_root, _noteUntil > Time.unscaledTime && _note != null ? _note.text : "", 0, 420, 1400, 30, Gold, TextAnchor.MiddleCenter);
             if (_ask != null) Dialog();
@@ -388,15 +393,23 @@ namespace NeonRush
             {
                 Button("back", -850, 484, 170, 54, "‹  НАЗАД", 24, Back, Purple);
                 x = -735f;
-                Txt(_root, Current == Screen.Garage ? "ГАРАЖ" : Current == Screen.Shop ? "МАГАЗИН" : "КЕЙСЫ", x + 250, 484, 500, 50, Color.white, TextAnchor.MiddleLeft);
+                Txt(_root, Current == Screen.Garage ? "ГАРАЖ" : Current == Screen.Shop ? "МАГАЗИН" : Current == Screen.Race ? "ГОНКА С ДРУЗЬЯМИ" : Current == Screen.Lobby ? "КОМНАТА" : "КЕЙСЫ", x + 250, 484, 500, 50, Color.white, TextAnchor.MiddleLeft);
             }
-            else if (main) Button("nick", -770, 484, 320, 54, SaveSystem.HasNick ? "ИГРОК:  " + d.nick : "ИГРОК:  —", 24, () => HUDController.I.OpenNick(), Purple);
-            if (!main) Txt(_root, SaveSystem.HasNick ? d.nick : "", 455, 484, 400, 26, Dim, TextAnchor.MiddleRight);
+            // пока ты в аккаунте, профиль не меняется (иначе облако разошлось бы с профилем) — кнопка ника открывает аккаунт
+            else if (main) Button("nick", -770, 484, 320, 54, SaveSystem.HasNick ? "ИГРОК:  " + d.nick : "ИГРОК:  —", 24, () => { if (Account.SignedIn) AccountWindow.Open(); else HUDController.I.OpenNick(); }, Purple);
+            if (main || Current == Screen.Race)
+            {
+                string acc = Account.SignedIn ? "В СЕТИ:  " + Short(Account.Username, 13) : Account.Now == Account.State.Busy ? "АККАУНТ:  ВХОД…" : "ВОЙТИ В АККАУНТ";
+                Button("account", main ? 50 : 455, 484, 340, 54, acc, 24, AccountWindow.Open, Account.SignedIn ? Green : Cyan);
+            }
+            else Txt(_root, SaveSystem.HasNick ? d.nick : "", 455, 484, 400, 26, Dim, TextAnchor.MiddleRight);
             Panel(800, 484, 250, 54);
             Coin(_root, 708, 484, 30);
             _coins = Txt(_root, "", 815, 484, 180, 32, Gold, TextAnchor.MiddleLeft);
             if (_shownCoins < 0f) _shownCoins = d.credits;
         }
+
+        static string Short(string s, int n) => s.Length <= n ? s : s.Substring(0, n - 1) + "…";
 
         void Main()
         {
@@ -407,11 +420,13 @@ namespace NeonRush
             Txt(_root, "ЕДЬ БЫСТРО.  ОБГОНЯЙ ВПРИТЫК.  НЕ ВРЕЖЬСЯ.", -530, 258, 800, 24, Cyan, TextAnchor.MiddleLeft);
 
             Button("promo", -480, 484, 220, 54, "ПРОМОКОД", 24, PromoConsole.Open, Gold);
+            Button("music", -245, 484, 220, 54, "МУЗЫКА", 24, MusicPicker.Open, Pink);
             Button("play", -690, 152, 470, 100, "ИГРАТЬ", 54, () => GameManager.I.StartRace(), Pink, true, true);
-            Button("garage", -690, 56, 470, 70, "ГАРАЖ", 34, () => Go(Screen.Garage), Purple);
-            Button("shop", -690, -24, 470, 70, "МАГАЗИН", 34, () => Go(Screen.Shop), Purple);
+            Button("garage", -808, 56, 232, 70, "ГАРАЖ", 34, () => Go(Screen.Garage), Purple);
+            Button("shop", -572, 56, 232, 70, "МАГАЗИН", 34, () => Go(Screen.Shop), Purple);
             bool can = Garage.CanOpen(0);
-            Button("crates", -690, -104, 470, 70, can ? "КЕЙСЫ  ●" : "КЕЙСЫ", 34, () => Go(Screen.Crates), can ? Gold : Purple);
+            Button("crates", -690, -24, 470, 70, can ? "КЕЙСЫ  ●" : "КЕЙСЫ", 34, () => Go(Screen.Crates), can ? Gold : Purple);
+            Button("race", -690, -104, 470, 70, "ГОНКА С ДРУЗЬЯМИ", 32, () => Go(Screen.Race), Cyan);
 
             Button("mode-", -896, -200, 58, 62, "‹", 40, () => Mode(-1), Cyan);
             Button("mode+", -484, -200, 58, 62, "›", 40, () => Mode(1), Cyan);
@@ -447,9 +462,227 @@ namespace NeonRush
                 Txt(_root, _car.name, 150, -318, 900, 46, Color.white, TextAnchor.MiddleCenter);
                 Txt(_root, Garage.NameOf(_car.rarity), 150, -362, 900, 22, Garage.ColorOf(_car.rarity), TextAnchor.MiddleCenter);
             }
-            Txt(_root, "ENTER — старт     W S — режим     A D — машина     E — карта     T — ник     K — кейсы     Ё — промокод     N B V — музыка     − + — чувствительность руля     Q — выход", 0, -436, 1880, 21, Dim, TextAnchor.MiddleCenter, false);
+            Txt(_root, "ENTER — старт    W S — режим    A D — машина    E — карта    T — ник    L — аккаунт    K — кейсы    Ё — промокод    TAB — трек    N B V — музыка    − + — руль    Q — выход", 0, -436, 1880, 21, Dim, TextAnchor.MiddleCenter, false);
             Txt(_root, "В заезде:  W — газ   S — тормоз   A D — руль   SHIFT — нитро   C — камера   X — назад   Z — зеркала   ESC — пауза        Геймпад:  триггеры, левый стик, A — нитро, Y — камера", 0, -468, 1880, 19, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, false);
             Txt(_root, "3D-модели: Sketchfab, CC BY 4.0 — VuckyZ, vecarz, Daniel Zhabotinsky, Comrade1280, Lexyc16, Socksthecat, MACULTARTS, begemot.988888, Kitso_3d, Blue3D, 99.Miles, KMB3D, YadroGames; шрифт Russo One (OFL) (полный список — CREDITS.txt)", 0, -512, 1900, 16, new Color(1, 1, 1, 0.34f), TextAnchor.MiddleCenter, false).fontSize = 14;
+        }
+
+        /// <summary>Экран «Гонка с друзьями»: кольцо сакуры одному или вместе.</summary>
+        void RaceScreen()
+        {
+            Txt(_root, "КОЛЬЦО САКУРЫ", -510, 352, 800, 58, Pink, TextAnchor.MiddleLeft);
+            var about = Txt(_root, "Кольцо с поворотами: чем быстрее, тем сильнее машину тянет наружу.", -690, 304, 470, 19, Dim, TextAnchor.UpperLeft, false);
+            about.horizontalOverflow = HorizontalWrapMode.Wrap;
+            about.rectTransform.sizeDelta = new Vector2(470, 50);
+            about.rectTransform.pivot = new Vector2(0.5f, 1f);
+
+            // две большие карточки режимов
+            ModeCard("ring", 190, "ГОНКА  ·  3 КРУГА", "кто первым проедет 3 круга", Pink, true, () => StartRing(RingKind.Race));
+            ModeCard("cruise", 54, "ПРОСТО КАТАЕМСЯ", "без времени и кругов", Purple, false, () => StartRing(RingKind.Cruise));
+
+            // с друзьями
+            Txt(_root, "С ДРУЗЬЯМИ  ·  до 6 игроков", -505, -38, 800, 24, Gold, TextAnchor.MiddleLeft);
+            bool online = Online.Ready;
+            Button("host", -690, -100, 470, 66, "СОЗДАТЬ КОМНАТУ", 30, Online.OpenHost, Cyan, online);
+            Button("join", -690, -176, 470, 66, "ВОЙТИ ПО КОДУ", 30, Online.OpenJoin, Cyan, online);
+            var st = Txt(_root, Online.Status, -690, -250, 470, 19, Room.StatusBad && Account.SignedIn ? Red : online ? Dim : Gold, TextAnchor.UpperLeft, false);
+            st.horizontalOverflow = HorizontalWrapMode.Wrap;
+            st.rectTransform.sizeDelta = new Vector2(470, 80);
+            st.rectTransform.pivot = new Vector2(0.5f, 1f);
+
+            // карточка трассы справа: карта с районами, цифры, рекорды
+            var card = UiKit.Panel(_root, 630, 30, 580, 600, 20f, new Color(0.043f, 0.031f, 0.094f, 0.95f));
+            UiKit.Shape(card.transform, UiShape.Kind.RoundRect, 0, 298, 540, 3, Pink, 1.5f);
+            UiKit.Label(card.transform, "SAKURA RING", -262, 262, 400, 34, 26, Color.white, TextAnchor.MiddleLeft, true);
+            UiKit.Label(card.transform, "карта трассы", 262, 262, 200, 24, 16, UiKit.Dim, TextAnchor.MiddleRight, true);
+            var map = MiniMap.Create(card.transform, 0, 40, 380, true);
+            map.Running = true;
+            var d = SaveSystem.Data;
+            float km = RingTrack.MapLength / 1000f;
+            UiKit.Label(card.transform, $"{km:0.0} км  ·  {RingTrack.Turns} поворотов  ·  {RingTrack.Laps} круга".Replace('.', ','), 0, -184, 600, 30, 24, Color.white, TextAnchor.MiddleCenter, true);
+            UiKit.Shape(card.transform, UiShape.Kind.RoundRect, 0, -212, 520, 1.5f, UiKit.Frame, 0f);
+            UiKit.Label(card.transform, "ЛУЧШИЙ КРУГ", -250, -238, 260, 22, 15, UiKit.Dim, TextAnchor.MiddleLeft, true);
+            UiKit.Label(card.transform, d.ringBestLap > 0f ? UiKit.Clock(d.ringBestLap) : "—", -250, -264, 260, 34, 28, Cyan, TextAnchor.MiddleLeft, true);
+            UiKit.Label(card.transform, "ЛУЧШЕЕ ВРЕМЯ", 250, -238, 260, 22, 15, UiKit.Dim, TextAnchor.MiddleRight, true);
+            UiKit.Label(card.transform, d.ringBestTime > 0f ? UiKit.Clock(d.ringBestTime) : "—", 250, -264, 260, 34, 28, Gold, TextAnchor.MiddleRight, true);
+            Txt(_root, "ENTER — выбрать     ↑ ↓ — режим     ESC — назад     L — аккаунт     TAB — выбор трека", 0, -436, 1880, 21, Dim, TextAnchor.MiddleCenter, false);
+        }
+
+        /// <summary>Большая скошенная карточка режима: значок, название, подпись; у выбранной светится рамка и «дышит».</summary>
+        void ModeCard(string key, float y, string title, string sub, Color accent, bool flag, Action act)
+        {
+            Button(key, -690, y, 470, 120, "", 30, act, accent, true, _focus == key);
+            var t = Txt(_root, title, -590, y + 18, 380, 34, Color.white, TextAnchor.MiddleLeft);
+            t.raycastTarget = false;
+            Txt(_root, sub, -590, y - 24, 380, 19, new Color(1f, 1f, 1f, 0.7f), TextAnchor.MiddleLeft, false);
+            var icon = UiKit.Node(_root, "Icon", -858, y, 64, 64);
+            if (flag)
+            {
+                for (int i = 0; i < 4; i++)
+                    for (int j = 0; j < 3; j++)
+                    {
+                        var c = UiKit.Node(icon, "Cell", -18 + i * 12, 12 - j * 12, 12, 12).gameObject.AddComponent<Image>();
+                        c.color = (i + j) % 2 == 0 ? Color.white : new Color(0.05f, 0.05f, 0.08f, 1f);
+                        c.raycastTarget = false;
+                    }
+                var pole = UiKit.Node(icon, "Pole", -27, -6, 4, 52).gameObject.AddComponent<Image>();
+                pole.color = Color.white;
+                pole.raycastTarget = false;
+            }
+            else
+            {
+                // цветок сакуры: 5 лепестков
+                for (int i = 0; i < 5; i++)
+                {
+                    float a = (90f + i * 72f) * Mathf.Deg2Rad;
+                    var pt = UiKit.Shape(icon, UiShape.Kind.Circle, Mathf.Cos(a) * 14f, Mathf.Sin(a) * 14f, 22, 26, UiKit.Sakura);
+                    pt.rectTransform.localRotation = Quaternion.Euler(0f, 0f, i * 72f);
+                }
+                UiKit.Shape(icon, UiShape.Kind.Circle, 0, 0, 12, 12, Gold);
+            }
+            if (_focus == key) icon.gameObject.AddComponent<Breath>();
+        }
+
+        bool _forceStart;
+
+        void CopyCode()
+        {
+            if (!Room.Active) return;
+            GUIUtility.systemCopyBuffer = Room.I.Code;
+            Say("Код " + Room.I.Code + " скопирован — отправь его друзьям.");
+            SoundFx.I?.Ui(1.3f);
+        }
+
+        void StartPressed()
+        {
+            var room = Room.I;
+            if (!Room.IsHost || !room.AllInLobby) return;
+            if (room.Players.Count > 1 && !room.AllReady && !_forceStart)
+            {
+                _forceStart = true;
+                Say("Не все нажали «ГОТОВ». Нажми СТАРТ ещё раз — поедем сразу.");
+                Rebuild();
+                return;
+            }
+            _forceStart = false;
+            room.StartRace();
+        }
+
+        /// <summary>Комната: код, режим, места игроков 3×2, старт у хозяина и «готов» у гостей, музыка хозяина.</summary>
+        void LobbyScreen()
+        {
+            var room = Room.I;
+            if (!Room.Active)
+            {
+                var st0 = Txt(_root, Room.Status != "" ? Room.Status : "Подключаюсь…", -530, 300, 800, 26, Room.StatusBad ? Red : Gold, TextAnchor.UpperLeft, false);
+                st0.horizontalOverflow = HorizontalWrapMode.Wrap;
+                st0.rectTransform.sizeDelta = new Vector2(800, 80);
+                Button("leave", -690, 150, 470, 70, "НАЗАД", 30, () => { Room.Leave(); Go(Screen.Race); }, Purple);
+                return;
+            }
+            bool host = Room.IsHost;
+            // код комнаты — ячейки одной ширины
+            Txt(_root, "КОД КОМНАТЫ", -505, 372, 800, 22, Dim, TextAnchor.MiddleLeft, false);
+            string code = room.Code;
+            for (int i = 0; i < 6; i++)
+            {
+                float cx = -888 + i * 79;
+                UiKit.Panel(_root, cx, 302, 70, 92, 10f, new Color(0.06f, 0.045f, 0.12f, 0.95f));
+                UiKit.Shape(_root, UiShape.Kind.RoundRect, cx, 260, 50, 4, Cyan, 2f);
+                var ch = Txt(_root, i < code.Length ? code[i].ToString() : "", cx, 304, 70, 58, Color.white, TextAnchor.MiddleCenter);
+                ch.fontStyle = UiFont.Strong;
+            }
+            Button("copy", -690, 204, 470, 56, "СКОПИРОВАТЬ КОД   ·   C", 25, CopyCode, Cyan);
+            string modeText = room.Mode == RingKind.Race ? "ГОНКА · 3 КРУГА" : "ПРОСТО КАТАЕМСЯ";
+            if (host) Button("mode", -690, 132, 470, 62, "РЕЖИМ:  " + modeText, 27, () => room.SetMode(room.Mode == RingKind.Race ? RingKind.Cruise : RingKind.Race), Purple);
+            else
+            {
+                Panel(-690, 132, 470, 62);
+                Txt(_root, "РЕЖИМ:  " + modeText, -690, 132, 450, 27, Color.white, TextAnchor.MiddleCenter);
+                Txt(_root, "режим выбирает хозяин", -530, 92, 800, 16, Dim, TextAnchor.MiddleLeft, false);
+            }
+            if (host)
+            {
+                bool all = room.AllInLobby;
+                bool ready = room.AllReady || room.Players.Count == 1;
+                string lbl = !all ? "ЖДЁМ ВСЕХ ИЗ ЗАЕЗДА" : ready ? "СТАРТ" : _forceStart ? "ВСЁ РАВНО СТАРТ" : "СТАРТ";
+                Button("start", -690, 30, 470, 100, lbl, lbl.Length > 12 ? 32 : 46, StartPressed, Pink, all, true);
+            }
+            else
+            {
+                bool r = room.Me != null && room.Me.Ready;
+                Button("ready", -690, 30, 470, 100, r ? "ГОТОВ!" : "Я ГОТОВ", 46, () => room.SetReady(!r), r ? Green : Pink, true, true);
+            }
+            var st = Txt(_root, Room.Status, -530, -50, 800, 20, Room.StatusBad ? Red : Dim, TextAnchor.UpperLeft, false);
+            st.horizontalOverflow = HorizontalWrapMode.Wrap;
+            st.rectTransform.sizeDelta = new Vector2(800, 50);
+
+            // музыка хозяина
+            var mp = MusicPlayer.I;
+            string track = host ? (mp != null ? mp.FileName : "") : room.HostTrack;
+            UiKit.Panel(_root, -690, -150, 470, 76, 12f, new Color(0.043f, 0.031f, 0.094f, 0.95f));
+            Txt(_root, "♪  ИГРАЕТ  ·  выбирает хозяин", -690, -128, 440, 16, Cyan, TextAnchor.MiddleCenter, false);
+            Txt(_root, string.IsNullOrEmpty(track) ? "у хозяина музыка не играет" : System.IO.Path.GetFileNameWithoutExtension(track), -690, -156, 440, 22, Color.white, TextAnchor.MiddleCenter);
+            if (!host && room.Me != null && room.Me.NoTrack && !string.IsNullOrEmpty(track))
+                Txt(_root, "у тебя нет этого трека — играет твой", -690, -178, 440, 15, Gold, TextAnchor.MiddleCenter, false);
+            Button("leave", -690, -246, 470, 60, host ? "ЗАКРЫТЬ КОМНАТУ" : "ВЫЙТИ", 27, Back, Purple);
+
+            // места игроков 3×2
+            Txt(_root, $"ИГРОКИ  {room.Players.Count} / {Room.MaxPlayers}", 350, 372, 1100, 22, Dim, TextAnchor.MiddleLeft, false);
+            for (int i = 0; i < Room.MaxPlayers; i++)
+            {
+                float x = -30 + (i % 3) * 390, y = 236 - (i / 3) * 250;
+                if (i >= room.Players.Count) { EmptySeat(x, y, i == room.Players.Count); continue; }
+                Seat(x, y, room.Players[i], room);
+            }
+            Txt(_root, (host ? "ENTER — старт     W S — режим" : "ENTER — готов") + "     C — скопировать код     A D — машина     TAB — музыка     ESC — выйти из комнаты", 0, -436, 1880, 21, Dim, TextAnchor.MiddleCenter, false);
+        }
+
+        void Seat(float x, float y, NetPlayer p, Room room)
+        {
+            var col = UiKit.Player(p.Id);
+            bool me = p.Id == room.MyId;
+            var card = UiKit.Panel(_root, x, y, 370, 230, 16f, me ? new Color(col.r * 0.16f, col.g * 0.1f, col.b * 0.2f + 0.05f, 0.96f) : new Color(0.043f, 0.031f, 0.094f, 0.95f));
+            var t = card.transform;
+            UiKit.Shape(t, UiShape.Kind.RoundRect, 0, 112, 330, 4, col, 2f);
+            var gc = Garage.Find(p.Car);
+            if (gc != null) Pic(t, CarThumbs.Get(gc), 0, 30, 300, 169, Color.white);
+            UiKit.Shape(t, UiShape.Kind.RoundRect, -177, -58, 6, 46, col, 3f);
+            var nick = UiKit.Label(t, (me ? p.Nick + "  <color=#FFFFFF88>(ты)</color>" : p.Nick), -164, -48, 260, 34, 26, col, TextAnchor.MiddleLeft, true);
+            UiKit.AddShadow(nick, 2f, 0.6f);
+            UiKit.Label(t, gc != null ? gc.name : "машина", -164, -78, 240, 22, 16, UiKit.Dim, TextAnchor.MiddleLeft, true);
+            if (p.Host)
+            {
+                var crown = UiKit.Shape(t, UiShape.Kind.Polygon, 150, 82, 34, 22, Gold);
+                crown.points = new List<Vector2> { new Vector2(-0.5f, -0.5f), new Vector2(0.5f, -0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.22f, 0.05f), new Vector2(0f, 0.5f), new Vector2(-0.22f, 0.05f), new Vector2(-0.5f, 0.5f) };
+            }
+            // готов / не готов / хозяин / в заезде
+            string state = p.InRace ? "В ЗАЕЗДЕ" : p.Host ? "ХОЗЯИН" : p.Ready ? "ГОТОВ" : "НЕ ГОТОВ";
+            Color sc = p.InRace ? Gold : p.Host ? Gold : p.Ready ? Green : new Color(1f, 1f, 1f, 0.45f);
+            var chip = UiKit.Shape(t, UiShape.Kind.Slant, 110, -92, 150, 34, new Color(sc.r * 0.25f, sc.g * 0.25f, sc.b * 0.25f, 0.95f));
+            chip.slant = 10f;
+            UiKit.Label(t, state, 110, -92, 150, 34, 17, sc, TextAnchor.MiddleCenter, true);
+        }
+
+        void EmptySeat(float x, float y, bool next)
+        {
+            var card = UiKit.Shape(_root, UiShape.Kind.RoundRect, x, y, 370, 230, new Color(0.03f, 0.02f, 0.06f, 0.55f), 16f);
+            // пунктирная рамка
+            var t = card.transform;
+            for (int k = 0; k < 14; k++) UiKit.Shape(t, UiShape.Kind.RoundRect, -165 + k * 25.4f, 112, 14, 2, new Color(1f, 1f, 1f, 0.25f), 1f);
+            for (int k = 0; k < 14; k++) UiKit.Shape(t, UiShape.Kind.RoundRect, -165 + k * 25.4f, -112, 14, 2, new Color(1f, 1f, 1f, 0.25f), 1f);
+            for (int k = 0; k < 9; k++) UiKit.Shape(t, UiShape.Kind.RoundRect, -182, -98 + k * 24.5f, 2, 14, new Color(1f, 1f, 1f, 0.25f), 1f);
+            for (int k = 0; k < 9; k++) UiKit.Shape(t, UiShape.Kind.RoundRect, 182, -98 + k * 24.5f, 2, 14, new Color(1f, 1f, 1f, 0.25f), 1f);
+            UiKit.Label(t, next ? "ЖДЁМ ДРУГА…" : "свободно", 0, 8, 340, 34, next ? 24 : 20, new Color(1f, 1f, 1f, next ? 0.6f : 0.3f), TextAnchor.MiddleCenter, true);
+            if (next) UiKit.Label(t, "отправь ему код комнаты", 0, -26, 340, 24, 16, new Color(1f, 1f, 1f, 0.4f), TextAnchor.MiddleCenter, false);
+        }
+
+        static void StartRing(RingKind kind)
+        {
+            Modes.Ring = true;
+            Modes.RingMode = kind;
+            RingRace.GridSlot = 0;
+            GameManager.I.Restart();
         }
 
         void Mode(int dir)
@@ -466,6 +699,7 @@ namespace NeonRush
             GameManager.I.CarChanged();
             _car = Garage.Current;
             Showroom.I?.ShowCar(_car, Garage.PaintOf(_car));
+            if (Current == Screen.Lobby) Showroom.I?.HideCar(); // в комнате машины — на карточках игроков
             Rebuild();
         }
 
@@ -693,6 +927,7 @@ namespace NeonRush
             if (Opening) { _skip = true; return; }
             if (Showroom.I != null && Showroom.I.Inside) { Showroom.I.SetInside(false); Rebuild(); return; }
             if (_done) { Go(Screen.Crates); return; }
+            if (Current == Screen.Lobby) { if (Room.Active) Ask(Room.IsHost ? "Закрыть комнату? Друзья выйдут в меню." : "Выйти из комнаты?", "ДА, ВЫЙТИ", "ОСТАТЬСЯ", () => Room.Leave()); else Go(Screen.Race); return; }
             if (Current != Screen.Main) Go(Screen.Main);
         }
 
@@ -940,6 +1175,15 @@ namespace NeonRush
             }
 
             if (Key1(Key.Backquote)) { PromoConsole.Open(); return; }
+            if (Key1(Key.L) && _ask == null && (Current == Screen.Main || Current == Screen.Race)) { AccountWindow.Open(); return; }
+            if (Current == Screen.Lobby && _ask == null && Room.Active)
+            {
+                if (Key1(Key.C)) { CopyCode(); return; }
+                if (Room.IsHost && (Key1(Key.W) || Key1(Key.S))) { Room.I.SetMode(Room.I.Mode == RingKind.Race ? RingKind.Cruise : RingKind.Race); return; }
+                if (Key1(Key.A)) { NextCar(-1); return; }
+                if (Key1(Key.D)) { NextCar(1); return; }
+            }
+            if (Key1(Key.Tab)) { MusicPicker.Open(); return; }
             if (submit) { Press(_focus); return; }
             if (back) { Back(); return; }
 

@@ -67,6 +67,7 @@ namespace NeonRush
             var gm = GameManager.I;
             var p = PlayerCarController.I;
             if (gm == null || p == null || gm.State != GameState.Racing) return;
+            if (Modes.Ring) return; // на кольце нет очков: там круги и время
 
             float dt = Time.deltaTime;
             float v = p.SpeedKmh;

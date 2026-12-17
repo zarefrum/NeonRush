@@ -72,6 +72,7 @@ namespace NeonRush
         public static bool NextTrack => Down(Key.N);
         public static bool PrevTrack => Down(Key.B);
         public static bool MusicToggle => Down(Key.V);
+        public static bool MusicListPressed => Down(Key.Tab);
         public static int SteerSens => Down(Key.Minus) || Down(Key.NumpadMinus) ? -1 : Down(Key.Equals) || Down(Key.NumpadPlus) ? 1 : 0;
         public static int ModeSwitch => Down(Key.W) || Down(Key.UpArrow) ? -1 : Down(Key.S) || Down(Key.DownArrow) ? 1 : 0;
 #else
@@ -86,6 +87,7 @@ namespace NeonRush
         public static bool NextTrack => Down(KeyCode.N);
         public static bool PrevTrack => Down(KeyCode.B);
         public static bool MusicToggle => Down(KeyCode.V);
+        public static bool MusicListPressed => Down(KeyCode.Tab);
         public static int SteerSens => Down(KeyCode.Minus) || Down(KeyCode.KeypadMinus) ? -1 : Down(KeyCode.Equals) || Down(KeyCode.KeypadPlus) ? 1 : 0;
         public static int ModeSwitch => Down(KeyCode.W) || Down(KeyCode.UpArrow) ? -1 : Down(KeyCode.S) || Down(KeyCode.DownArrow) ? 1 : 0;
 #endif

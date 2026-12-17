@@ -42,6 +42,8 @@ namespace NeonRush
         int _coinsMade;
         string _nick = "";
         bool _nickOpen;
+        Text _pauseHint;
+        Text[] _ringHide;
         int _lockFrame;
 
         class Popup { public Text text; public RectTransform rt; public float age; public bool big; }
@@ -172,8 +174,9 @@ namespace NeonRush
             var pt = Label(pause, "Title", new Vector2(0.5f, 0.5f), new Vector2(0, 90), new Vector2(1000, 160), 130, TextAnchor.MiddleCenter, White, true);
             pt.text = "ПАУЗА";
             Glow(pt, Cyan);
-            var ph = Label(pause, "Hint", new Vector2(0.5f, 0.5f), new Vector2(0, -250), new Vector2(1600, 60), 30, TextAnchor.MiddleCenter, Dim, true);
-            ph.text = "ESC — продолжить      R — заново      M — закончить      стрелки или мышь — громкость      − / + — руль";
+            var ph = Label(pause, "Hint", new Vector2(0.5f, 0.5f), new Vector2(0, -275), new Vector2(1600, 110), 30, TextAnchor.MiddleCenter, Dim, true);
+            ph.text = "ESC — продолжить      R — заново      M — закончить      TAB — выбор трека\nстрелки или мышь — громкость      − / + — руль";
+            _pauseHint = ph;
             VolumePanel.Create(pause, new Vector2(0, -90), 1.5f, true);
 
             // ---------- Результаты ----------
@@ -207,7 +210,10 @@ namespace NeonRush
         {
             _hud.SetActive(s == GameState.Countdown || s == GameState.Racing || s == GameState.Paused || s == GameState.Crashed);
             _pause.SetActive(s == GameState.Paused);
-            _results.SetActive(s == GameState.Results);
+            if (_pauseHint != null) _pauseHint.text = GameManager.InRoom
+                ? "ESC — продолжить      M — выйти в комнату      TAB — музыка\nс друзьями гонка на паузе не останавливается"
+                : "ESC — продолжить      R — заново      M — закончить      TAB — выбор трека\nстрелки или мышь — громкость      − / + — руль";
+            _results.SetActive(s == GameState.Results && !Modes.Ring); // у кольца свои итоги (RingRace)
             _countdown.gameObject.SetActive(s == GameState.Countdown || s == GameState.Racing);
             if (s == GameState.Results) _resultsTime = Time.unscaledTime;
             if (s == GameState.Title)
@@ -224,7 +230,7 @@ namespace NeonRush
             if (gm == null || p == null || sc == null) return;
             float dt = Time.unscaledDeltaTime;
             UpdateTrack();
-            if (!_nickOpen && !PromoConsole.Busy && GameInput.UiLock && Time.frameCount > _lockFrame) GameInput.UiLock = false;
+            if (!_nickOpen && !PromoConsole.Busy && !MusicPicker.Busy && !AccountWindow.Busy && !RoomCodeWindow.Busy && GameInput.UiLock && Time.frameCount > _lockFrame) GameInput.UiLock = false;
 
             switch (gm.State)
             {
@@ -237,7 +243,15 @@ namespace NeonRush
             }
 
             // отсчёт 3-2-1-GO
-            if (gm.State == GameState.Countdown)
+            if (Modes.Ring) _countdown.text = ""; // на кольце — стартовые огни (StartLights)
+            else if (gm.State == GameState.Countdown && Room.Holding)
+            {
+                // комната: ждём, пока трассу загрузят все
+                _countdown.text = "<size=70>ЖДЁМ ДРУЗЕЙ" + new string('.', 1 + (int)(Time.unscaledTime * 2.5f) % 3) + "</size>";
+                _countdown.rectTransform.localScale = Vector3.one;
+                _countdown.color = new Color(1f, 1f, 1f, 0.9f);
+            }
+            else if (gm.State == GameState.Countdown)
             {
                 int n = Mathf.CeilToInt(gm.CountdownLeft);
                 _countdown.text = n.ToString();
@@ -298,6 +312,12 @@ namespace NeonRush
                 _zoneDist.text = $"{Mathf.RoundToInt(road.MetersToNextZone / 10f) * 10} m";
             }
             _distance.text = $"{p.Distance / 1000.0:0.00} km";
+            if (Modes.Ring)
+            {
+                // на кольце нет очков, районов и встречки: круги и время показывает RingRace
+                if (_ringHide == null) _ringHide = new[] { _score, _best, _clean, _mult, _zone, _zoneDist, _distance, _wrong, _bomb };
+                foreach (var t in _ringHide) if (t != null && t.gameObject.activeSelf) t.gameObject.SetActive(false);
+            }
 
             UpdatePopups(dt);
         }

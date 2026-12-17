@@ -62,6 +62,33 @@ namespace NeonRush
             MapTheme.Apply();
             MusicPlayer.Ensure();
             SoundFx.Ensure();
+            if (Modes.Ring) SetupRing();
+        }
+
+        /// <summary>«Кольцо сакуры»: вместо бесконечной дороги с трафиком — замкнутая трасса без трафика.</summary>
+        void SetupRing()
+        {
+            var road = GetComponent<RoadGenerator>();
+            if (road != null) road.enabled = false;
+            var traffic = GetComponent<TrafficSpawner>();
+            if (traffic != null) traffic.enabled = false;
+            var near = FindFirstObjectByType<NearMissDetector>();
+            if (near != null) near.enabled = false;
+            RingTrack.Create();
+            gameObject.AddComponent<RingRace>();
+        }
+
+        /// <summary>Финиш гонки на кольце: монеты и экран итогов.</summary>
+        public void EndRing(long coins)
+        {
+            if (State != GameState.Racing && State != GameState.Paused) return; // с друзьями пауза не останавливает гонку
+            Time.timeScale = 1f;
+            var data = SaveSystem.Data;
+            data.credits += coins;
+            data.runs++;
+            SaveSystem.Save();
+            CreditsEarned = coins;
+            SetState(GameState.Results);
         }
 
         void Start()
@@ -88,6 +115,7 @@ namespace NeonRush
                     break; // всем управляет MenuUI
 
                 case GameState.Countdown:
+                    if (Room.Holding) break; // комната: ждём, пока трассу загрузят все
                     CountdownLeft -= Time.deltaTime;
                     if (CountdownLeft <= 0f) SetState(GameState.Racing);
                     break;
@@ -96,15 +124,18 @@ namespace NeonRush
                     RaceTime += Time.deltaTime;
                     if (Modes.TestDrive && RaceTime >= TestDriveSeconds) ToMenu();
                     else if (GameInput.PausePressed) Pause();
+                    else if (GameInput.MusicListPressed) { Pause(); MusicPicker.Open(); }
                     break;
 
                 case GameState.Paused:
-                    if (GameInput.PausePressed || GameInput.SubmitPressed) Resume();
+                    if (GameInput.MusicListPressed) MusicPicker.Open();
+                    else if (GameInput.PausePressed || GameInput.SubmitPressed) Resume();
+                    else if (InRoom && (GameInput.RestartPressed || GameInput.MenuPressed)) ToMenu(); // с друзьями: заново нельзя, M — в комнату
                     else if (GameInput.RestartPressed) Restart();
                     else if (GameInput.MenuPressed)
                     {
                         // свободный режим сам не заканчивается — итоги показываем по выходу
-                        if (Modes.Current == GameMode.Free && !Modes.TestDrive) ShowResults();
+                        if (Modes.Current == GameMode.Free && !Modes.TestDrive && !Modes.Ring) ShowResults();
                         else ToMenu();
                     }
                     break;
@@ -113,11 +144,12 @@ namespace NeonRush
                     float t = Time.unscaledTime - _crashRealTime;
                     if (t > slowMotionRealSeconds)
                         Time.timeScale = Mathf.MoveTowards(Time.timeScale, 1f, Time.unscaledDeltaTime * 2f);
-                    if (t > resultsDelayRealSeconds) { if (Modes.TestDrive) ToMenu(); else ShowResults(); }
+                    if (t > resultsDelayRealSeconds) { if (Modes.TestDrive || Modes.Ring) ToMenu(); else ShowResults(); }
                     break;
 
                 case GameState.Results:
-                    if (GameInput.SubmitPressed || GameInput.RestartPressed) Restart();
+                    if (InRoom) { if (GameInput.SubmitPressed || GameInput.RestartPressed || GameInput.PausePressed || GameInput.MenuPressed) ToMenu(); }
+                    else if (GameInput.SubmitPressed || GameInput.RestartPressed) Restart();
                     else if (GameInput.PausePressed || GameInput.MenuPressed) ToMenu();
                     break;
             }
@@ -147,7 +179,7 @@ namespace NeonRush
         {
             if (State != GameState.Racing) return;
             _beforePause = State;
-            Time.timeScale = 0f;
+            Time.timeScale = InRoom ? 1f : 0f; // с друзьями время не останавливается
             SetState(GameState.Paused);
         }
 
@@ -209,6 +241,9 @@ namespace NeonRush
         {
             _skipTitle = false;
             if (Modes.TestDrive) MenuUI.StartScreen = MenuUI.Screen.Garage;
+            if (Modes.Ring) MenuUI.StartScreen = MenuUI.Screen.Race;
+            if (InRoom) { MenuUI.StartScreen = MenuUI.Screen.Lobby; Room.I.BackToLobby(); }
+            Modes.Ring = false;
             Modes.TestDrive = false;
             Garage.TestDrive = null;
             Reload();
@@ -222,7 +257,10 @@ namespace NeonRush
             else SceneManager.LoadScene(scene.name);
         }
 
-        public void CarChanged() => OnCarChanged?.Invoke();
+        public void CarChanged() { OnCarChanged?.Invoke(); if (Room.Active) Room.I.CarChanged(); }
+
+        /// <summary>Заезд из комнаты с друзьями.</summary>
+        public static bool InRoom => Room.Active && Room.I.InRace && Modes.Ring;
 
         public static void Quit()
         {
